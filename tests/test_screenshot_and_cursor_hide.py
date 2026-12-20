@@ -148,17 +148,18 @@ class TestScreenshotAndCursorHide(unittest.TestCase):
         self.assertEqual(cleared, [])
 
     def test_screen_point_validates_bounds_and_finite_coords(self):
+        from computer_use_linux.models import OutOfShotBounds
         cul = ComputerUseLinux.__new__(ComputerUseLinux)
         shot = Screenshot(path="/tmp/shot.png", width=800, height=600, scale=2.0, origin=(100, 50))
         cul.last_screenshot = lambda: shot
 
-        # Valid boundary and interior coordinates
+        # Valid boundary and interior coordinates (v0.9.0 clamps exact far edge inside half-open rect)
         self.assertEqual(cul.screen_point(0, 0, from_shot=True), (100, 50))
-        self.assertEqual(cul.screen_point(800, 600, from_shot=True), (500, 350))
+        self.assertEqual(cul.screen_point(800, 600, from_shot=True), (499, 349))
 
-        # Out-of-bounds coordinates rejected
+        # Out-of-bounds coordinates rejected with coded OutOfShotBounds
         for ox, oy in ((-1, 10), (10, -0.5), (801, 100), (100, 601)):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(OutOfShotBounds):
                 cul.screen_point(ox, oy, from_shot=True)
 
         # Non-finite coordinates rejected for both from_shot=True and from_shot=False
@@ -168,16 +169,126 @@ class TestScreenshotAndCursorHide(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cul.screen_point(nx, ny, from_shot=False)
 
-        # Synthetic 0x0 screenshot keeps compatibility without bounds rejection
+        # Synthetic 0x0 screenshot is rejected when strict_bounds=True (v0.9.0 fail-closed)
         zero_shot = Screenshot(path="/tmp/zero.png", width=0, height=0, scale=2.0, origin=(10, 20))
         cul.last_screenshot = lambda: zero_shot
-        self.assertEqual(cul.screen_point(100, 50, from_shot=True), (60, 45))
+        with self.assertRaises(OutOfShotBounds):
+            cul.screen_point(100, 50, from_shot=True)
 
         # Invalid scale still raises ValueError via Screenshot.to_screen()
         bad_scale_shot = Screenshot(path="/tmp/bad.png", width=800, height=600, scale=0.0)
         cul.last_screenshot = lambda: bad_scale_shot
         with self.assertRaises(ValueError):
             cul.screen_point(100, 50, from_shot=True)
+
+    def test_screenshot_overlays_modify_pixels_but_preserve_clean_frame_hash(self):
+        from computer_use_linux.models import Element, Role, Window
+        from computer_use_linux.snapshot import Snapshot, WindowIdentity
+
+        cul = ComputerUseLinux.__new__(ComputerUseLinux)
+
+        class _FakeDesktop:
+            name = "fake"
+
+            def windows(self):
+                return []
+
+            def screens(self):
+                return [{"name": "DP-1", "x": 0, "y": 0, "w": 320, "h": 200}]
+
+            def screenshot_image(self, crop=None):
+                img = Image.new("RGB", (320, 200), (240, 240, 240))
+                return img, (0.0, 0.0), 1.0
+
+        cul.desktop = _FakeDesktop()
+        btn = Element(ref="ext:1", role=Role.BUTTON, name="OK", actions=["click"], bounds=(40, 50, 80, 32))
+        root = Element(ref="ext:0", role=Role.FRAME, name="Win", children=[btn])
+        fake_snap = Snapshot(
+            sid="s12345",
+            window=WindowIdentity(ref="ext:0", title="Win"),
+            entries={"e1": {"backend_ref": "ext:1", "role": "button", "name": "OK", "bounds": [40, 50, 80, 32]}},
+            root=root,
+            refs={"ext:1": "@s12345:e1"},
+        )
+        cul.snapshot = lambda window_ref=None, root=None: (fake_snap, None)
+        cul._screen_bounds = lambda ref: ((40, 50, 80, 32), True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
+                p_none = os.path.join(tmp, "none.png")
+                p_som = os.path.join(tmp, "som.png")
+                p_grid = os.path.join(tmp, "grid.png")
+
+                s_none = cul.screenshot(path=p_none, overlay="none")
+                s_som = cul.screenshot(path=p_som, overlay="som")
+                s_grid = cul.screenshot(path=p_grid, overlay="grid")
+
+                self.assertTrue(s_none.frame_hash)
+                self.assertEqual(s_none.frame_hash, s_som.frame_hash)
+                self.assertEqual(s_none.frame_hash, s_grid.frame_hash)
+                self.assertEqual(s_som.overlay_mode, "som")
+                self.assertIn("1", s_som.overlay_map)
+                self.assertEqual(s_som.overlay_map["1"]["ref"], "@s12345:e1")
+                self.assertEqual(s_grid.overlay_mode, "grid")
+                self.assertTrue(s_none.shot_id.startswith("sh_"))
+                self.assertNotEqual(s_none.shot_id, s_som.shot_id)
+
+                with Image.open(p_none) as im_none, Image.open(p_som) as im_som, Image.open(p_grid) as im_grid:
+                    self.assertNotEqual(im_none.convert("RGB").tobytes(), im_som.convert("RGB").tobytes())
+                    self.assertNotEqual(im_none.convert("RGB").tobytes(), im_grid.convert("RGB").tobytes())
+
+                with self.assertRaises(ValueError):
+                    cul.screenshot(path=os.path.join(tmp, "bad.png"), overlay="bogus")
+
+    def test_som_overlay_map_rescales_when_max_bytes_shrinks_image(self):
+        from computer_use_linux.models import Element, Role
+        from computer_use_linux.snapshot import Snapshot, WindowIdentity
+
+        cul = ComputerUseLinux.__new__(ComputerUseLinux)
+
+        class _NoisyDesktop:
+            name = "fake"
+
+            def windows(self):
+                return []
+
+            def screens(self):
+                return [{"name": "DP-1", "x": 0, "y": 0, "w": 640, "h": 480}]
+
+            def screenshot_image(self, crop=None):
+                img = Image.new("RGB", (640, 480))
+                px = img.load()
+                for y in range(480):
+                    for x in range(640):
+                        px[x, y] = ((x * 7) % 256, (y * 11) % 256, ((x ^ y) * 3) % 256)
+                return img, (0.0, 0.0), 1.0
+
+        cul.desktop = _NoisyDesktop()
+        btn = Element(ref="ext:1", role=Role.BUTTON, name="OK", actions=["click"], bounds=(200, 100, 100, 50))
+        root = Element(ref="ext:0", role=Role.FRAME, name="Win", children=[btn])
+        fake_snap = Snapshot(
+            sid="s99999",
+            window=WindowIdentity(ref="ext:0", title="Win"),
+            entries={"e1": {"backend_ref": "ext:1", "role": "button", "name": "OK", "bounds": [200, 100, 100, 50]}},
+            root=root,
+            refs={"ext:1": "@s99999:e1"},
+        )
+        cul.snapshot = lambda window_ref=None, root=None: (fake_snap, None)
+        cul._screen_bounds = lambda ref: ((200, 100, 100, 50), True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}):
+                shot = cul.screenshot(
+                    path=os.path.join(tmp, "som_small.jpg"),
+                    fmt="jpeg", quality=85, max_bytes=12000, overlay="som",
+                )
+        self.assertLess(shot.width, 640)
+        entry = shot.overlay_map["1"]
+        expected_cx = 250.0 * (shot.width / 640.0)
+        expected_cy = 125.0 * (shot.height / 480.0)
+        self.assertLessEqual(abs(entry["center_shot"][0] - expected_cx), 1.0)
+        self.assertLessEqual(abs(entry["center_shot"][1] - expected_cy), 1.0)
+        self.assertLess(entry["bounds_shot"][0], 200)
 
 
 if __name__ == "__main__":

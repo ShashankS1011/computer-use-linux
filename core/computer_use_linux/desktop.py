@@ -19,7 +19,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import secrets
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator, Optional
@@ -29,9 +31,21 @@ from . import snapshot as snap
 from . import trace
 from .lease import input_lease
 from .base import Backend
-from .models import CommandResult, Element, Role, Screenshot, Window
+from .models import (
+    CommandResult,
+    Element,
+    OutOfShotBounds,
+    PointOutOfBounds,
+    Role,
+    Screenshot,
+    StaleShot,
+    Window,
+    layout_fingerprint,
+)
 from .platforms import Desktop, Unsupported, detect
 from .platforms.base import runtime_dir as _runtime_dir
+
+_SHOT_RING_MAX = 16
 
 
 def _shot_file(ext: str) -> str:
@@ -41,9 +55,82 @@ def _shot_file(ext: str) -> str:
     return os.path.join(_runtime_dir(), f"computer-use-linux-shot{suffix()}.{ext}")
 
 
+def _shots_ring_file() -> str:
+    """Ajana özel son ekran görüntüleri halka tamponu (N=16)."""
+    from .agent import suffix
+    return os.path.join(_runtime_dir(), f"computer-use-linux-shots{suffix()}.json")
+
+
+def _shots_lock_file() -> str:
+    from .agent import suffix
+    return os.path.join(_runtime_dir(), f"computer-use-linux-shots{suffix()}.lock")
+
+
+@contextmanager
+def _shots_lock(exclusive: bool = False) -> Iterator[None]:
+    """POSIX flock; fcntl olmayan ortamlarda zarifçe kilit olmadan devam eder."""
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    lock_path = _shots_lock_file()
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def _atomic_write_json(path: str, payload: Any) -> None:
+    parent = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(prefix=".cul-meta-", dir=parent)
+    try:
+        os.chmod(tmp, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _screenshot_from_dict(d: dict[str, Any]) -> Screenshot:
+    if not isinstance(d, dict):
+        raise TypeError("ekran görüntüsü üstverisi dict olmalı")
+    allowed = Screenshot.__dataclass_fields__
+    filtered = {k: v for k, v in d.items() if k in allowed}
+    if "origin" in filtered and isinstance(filtered["origin"], (list, tuple)) and len(filtered["origin"]) >= 2:
+        filtered["origin"] = (float(filtered["origin"][0]), float(filtered["origin"][1]))
+    elif "origin" in filtered:
+        filtered["origin"] = (0.0, 0.0)
+    return Screenshot(**filtered)
+
+
+def _read_shots_ring_unlocked() -> list[dict[str, Any]]:
+    try:
+        with open(_shots_ring_file(), encoding="utf-8") as f:
+            data = json.load(f)
+        return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+    except (OSError, ValueError, TypeError):
+        return []
+
+
 def _save_shot_meta(shot: Screenshot) -> None:
-    with open(_shot_file("json"), "w") as f:
-        json.dump(shot.to_dict(), f)
+    data = shot.to_dict()
+    with _shots_lock(exclusive=True):
+        ring = _read_shots_ring_unlocked()
+        ring.append(data)
+        ring = ring[-_SHOT_RING_MAX:]
+        _atomic_write_json(_shots_ring_file(), ring)
+        _atomic_write_json(_shot_file("json"), data)
 
 
 def _find_node(root: Element, ref: str) -> Optional[Element]:
@@ -87,6 +174,11 @@ class ComputerUseLinux:
     last_input_warning: Optional[str] = None
     last_point_warning: Optional[str] = None
     last_delivery_route: Optional[str] = None
+    last_after_info: Optional[dict[str, Any]] = None
+    _last_action_point_shot: Optional[tuple[float, float]] = None
+    _last_action_point_screen: Optional[tuple[float, float]] = None
+    _last_action_shot_id: str = ""
+    _last_clean_shot: Optional[tuple[str, Any, Screenshot]] = None
 
     def __init__(self, backends: Optional[list[Backend]] = None,
                  desktop: Optional[Desktop] = None, long_lived: bool = False):
@@ -243,11 +335,24 @@ class ComputerUseLinux:
     def _windows_now(self) -> list[Window]:
         with trace.span("pencereler"):
             try:
+                raw_ws = list(self.desktop.windows())
+                if self._memo is not None:
+                    geo: dict[str, dict[str, Any]] = {}
+                    for w in raw_ws:
+                        extra = {
+                            k: getattr(w, k)
+                            for k in ("client_bounds", "buffer_bounds", "dpr")
+                            if getattr(w, k, None) is not None
+                        }
+                        if extra:
+                            geo[f"win:{w.id}"] = extra
+                    if geo:
+                        self._memo["wm_geo"] = geo
                 return [Window(ref=f"win:{w.id}", title=w.title, app=w.app, pid=w.pid,
                                focused=w.active,
                                bounds=(w.x, w.y, w.w, w.h) if (w.w > 0 and w.h > 0) else None,
                                terminal=getattr(w, "terminal", None))
-                        for w in self.desktop.windows()]
+                        for w in raw_ws]
             except Unsupported:
                 if "gui" not in self.backends:
                     raise
@@ -536,52 +641,147 @@ class ComputerUseLinux:
             return el.bounds
         return self._gui().bounds(bref)
 
+    @staticmethod
+    def _valid_rect(val: Any) -> Optional[tuple[float, float, float, float]]:
+        if not isinstance(val, (list, tuple)) or len(val) != 4:
+            return None
+        nums = []
+        for v in val:
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+                return None
+            nums.append(float(v))
+        if nums[2] <= 0 or nums[3] <= 0:
+            return None
+        return (nums[0], nums[1], nums[2], nums[3])
+
+    @staticmethod
+    def _valid_scale(val: Any) -> Optional[float]:
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return None
+        f = float(val)
+        return f if (math.isfinite(f) and f > 0.0) else None
+
     def _screen_bounds(self, ref: str):
         """(dikdörtgen, kanıtlı) döndürür. agent-desktop mantığı: konum tek
-        kaynaktan gelmez; üretilen nokta pencere içine düşmüyorsa KANITSIZDIR,
-        yanlış yere imleç koymaktansa işaretlenir (kanıtlı=False)."""
+        kaynaktan gelmez; pencere eşleşmezse veya üretilen nokta pencere içine
+        düşmüyorsa KANITSIZDIR (kanıtlı=False)."""
         ref = self._live(ref, need_enabled=False)
         b = self._raw_bounds(ref)
         if not b or not ref.startswith("atspi:"):
             return (b, b is not None)
-        dx, dy, win = self._window_offset(ref)
-        rect = (b[0] + dx, b[1] + dy, b[2], b[3])
+        dx, dy, scale_f, win = self._window_offset(ref)
+        rect = (
+            round(b[0] / scale_f + dx),
+            round(b[1] / scale_f + dy),
+            round(b[2] / scale_f),
+            round(b[3] / scale_f),
+        )
         if win is None:
-            return (rect, True)                 # pencere bulunamadı: en iyi tahmin
+            return (rect, False)
         wx, wy, ww, wh = win
         cx, cy = rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
         proven = wx - 2 <= cx <= wx + ww + 2 and wy - 2 <= cy <= wy + wh + 2
         return (rect, proven)
 
-    def _window_offset(self, ref: str):
-        """(dx, dy, pencere_dikdörtgeni) döndürür. AT-SPI çerçeve konumu ile
-        pencere yöneticisi konumunu kıyaslar. Çerçeve konumu WM'inkiyle zaten
-        örtüşüyorsa toolkit global konum veriyordur → offset 0 (X11). Örtüşmüyorsa
-        konum pencereye görelidir → WM içerik kökü eklenir (XWayland/Wayland)."""
+    def _window_offset(self, ref: str) -> tuple[float, float, float, Optional[tuple[float, float, float, float]]]:
+        """(dx, dy, scale_f, pencere_dikdörtgeni) döndürür. AT-SPI çerçeve konumu
+        ve boyutu, WM penceresinin frame/client/buffer dikdörtgenleriyle ve HiDPI
+        ölçeğiyle kıyaslanır. Eşleşme yoksa veya çelişkili >1 eşleşme varsa win=None."""
         parts = ref.split("/")[0]
         try:
             frame = next((w for w in self._gwin() if w.ref == parts), None)
             if frame is None or not frame.bounds or not frame.pid:
-                return (0, 0, None)
+                return (0.0, 0.0, 1.0, None)
             cands = [w for w in self.windows() if w.pid == frame.pid and w.bounds]
         except Exception:
-            return (0, 0, None)
+            return (0.0, 0.0, 1.0, None)
         if not cands:
-            return (0, 0, None)
-        fx, fy, fw, fh = frame.bounds
+            return (0.0, 0.0, 1.0, None)
+        fx, fy, fw, fh = (float(v) for v in frame.bounds)
 
-        def rank(w) -> tuple[bool, int]:
-            same_title = bool(frame.title) and w.title.startswith(frame.title)
-            return (not same_title, abs(w.bounds[2] - fw) + abs(w.bounds[3] - fh))
-        win = min(cands, key=rank).bounds
+        def rank(w) -> tuple[bool, float]:
+            wtitle = w.get("title", "") if isinstance(w, dict) else (w.title or "")
+            wb = w.get("bounds") if isinstance(w, dict) else w.bounds
+            same_title = bool(frame.title) and str(wtitle).startswith(frame.title)
+            return (not same_title, abs(float(wb[2]) - fw) + abs(float(wb[3]) - fh))
+
+        cand = min(cands, key=rank)
+        is_dict = isinstance(cand, dict)
+        raw_bounds = cand.get("bounds") if is_dict else cand.bounds
+        win = self._valid_rect(raw_bounds)
+        if win is None:
+            return (0.0, 0.0, 1.0, None)
         wx, wy, ww, wh = win
-        # origins_agree: çerçeve zaten ekran konumunda mı? (±dekorasyon payı)
-        pad = max(0, ww - fw) + 4
-        if abs(fx - wx) <= pad and abs(fy - wy) <= (wh - fh) + pad:
-            return (0, 0, win)                  # global konum: node bounds ekranda
-        side = max(0, ww - fw) // 2             # dekorasyon: kenar
-        top = max(0, wh - fh - side)            #             + başlık çubuğu
-        return (wx + side - fx, wy + top - fy, win)
+        if abs(fx - wx) <= 4 and abs(fy - wy) <= 4 and abs(fw - ww) <= 4 and abs(fh - wh) <= 4:
+            return (0.0, 0.0, 1.0, win)
+
+        cref = cand.get("ref", "") if is_dict else getattr(cand, "ref", "")
+        memo_geo = (self._memo or {}).get("wm_geo", {}).get(cref, {})
+
+        def _opt(key: str) -> Any:
+            val = cand.get(key) if is_dict else getattr(cand, key, None)
+            return val if val is not None else memo_geo.get(key)
+
+        rects: list[tuple[str, tuple[float, float, float, float]]] = [("frame", win)]
+        for key in ("client_bounds", "buffer_bounds"):
+            r = self._valid_rect(_opt(key))
+            if r is not None:
+                rects.append((key, r))
+
+        scales: list[float] = [1.0]
+        has_dpr = False
+        cand_dpr = self._valid_scale(_opt("dpr"))
+        if cand_dpr is not None:
+            has_dpr = True
+            if abs(cand_dpr - 1.0) > 1e-3:
+                scales.append(cand_dpr)
+
+        scr_dpr: Optional[float] = None
+        try:
+            scr_list = self.screens()
+        except Exception:
+            scr_list = []
+        if scr_list:
+            cx, cy = wx + ww / 2.0, wy + wh / 2.0
+            picked = next(
+                (s for s in scr_list
+                 if s.get("w") and s.get("h")
+                 and float(s["x"]) <= cx < float(s["x"]) + float(s["w"])
+                 and float(s["y"]) <= cy < float(s["y"]) + float(s["h"])),
+                None,
+            )
+            if picked is None:
+                def _overlap(s: dict[str, Any]) -> float:
+                    if not (s.get("w") and s.get("h")):
+                        return 0.0
+                    ow = min(wx + ww, float(s["x"]) + float(s["w"])) - max(wx, float(s["x"]))
+                    oh = min(wy + wh, float(s["y"]) + float(s["h"])) - max(wy, float(s["y"]))
+                    return ow * oh if ow > 0 and oh > 0 else 0.0
+                best = max(scr_list, key=_overlap)
+                picked = best if _overlap(best) > 0 else None
+            if picked is not None:
+                scr_dpr = self._valid_scale(picked.get("scale") if picked.get("scale") is not None else picked.get("dpr"))
+        if scr_dpr is not None:
+            has_dpr = True
+            if all(abs(scr_dpr - sc) > 1e-3 for sc in scales):
+                scales.append(scr_dpr)
+        if not has_dpr:
+            for sc in (1.25, 1.5, 1.75, 2.0):
+                if all(abs(sc - existing) > 1e-3 for existing in scales):
+                    scales.append(sc)
+
+        unique: dict[tuple[int, int, float], tuple[float, float, float]] = {}
+        for _rname, (gx, gy, gw, gh) in rects:
+            for s in scales:
+                if abs(fw / s - gw) <= 2.0 and abs(fh / s - gh) <= 2.0:
+                    dx = gx - fx / s
+                    dy = gy - fy / s
+                    key_t = (round(dx), round(dy), round(s, 3))
+                    unique.setdefault(key_t, (dx, dy, s))
+        if len(unique) == 1:
+            dx, dy, s = next(iter(unique.values()))
+            return (dx, dy, s, win)
+        return (0.0, 0.0, 1.0, None)
 
     def set_text(self, ref: str, text: str) -> bool:
         """Alanın içeriğini değiştir. Arka uç metni doğrudan yazamıyorsa öğe
@@ -769,33 +969,52 @@ class ComputerUseLinux:
     # --------------------------------------------------------- gerçek fare
     def click_at(self, x: float, y: float, button: str = "left", count: int = 1,
                  restore_pointer: bool = True, show_cursor: bool = True,
-                 from_shot: bool = False, delivery: str = "focus") -> bool:
+                 from_shot: bool = False, delivery: str = "focus",
+                 shot_id: Optional[str] = None, force: bool = False) -> bool:
         """Ekran koordinatına gerçek tıklama. Sistemde tek imleç vardır;
         kullanıcının imleci tıklamadan sonra eski yerine geri konur.
 
         from_shot=True: (x, y) son ekran görüntüsü üzerindeki pikseldir.
+        shot_id: belirtilen ekran görüntüsü (halka tamponundan) üzerindeki pikseldir.
+        force=True: yalnızca PointOutOfBounds (ölü bölge/ekran dışı) reddini aşar;
+        StaleShot ve OutOfShotBounds ASLA aşılmaz.
         delivery='background': KDE/GNOME Wayland'de sanal kalem ile fareyi oynatmadan tıklar.
         """
         self._check_button(button)
         d = self._check_delivery(delivery)
         self.last_point_warning = None
         self.last_delivery_route = None
+        use_shot = bool(from_shot or (shot_id and shot_id.strip()))
         with trace.span("click_at", x=x, y=y), self._scope():
-            x, y = self.screen_point(x, y, from_shot)
-            self.last_point_warning = self.check_point(x, y)
+            prev_pt = self._last_action_point_screen
+            sx, sy = self.screen_point(x, y, use_shot, shot_id=shot_id, _as_float=True)
+            if not use_shot:
+                if (prev_pt is not None
+                        and abs(float(sx) - float(prev_pt[0])) <= 1.0
+                        and abs(float(sy) - float(prev_pt[1])) <= 1.0):
+                    pass
+                else:
+                    self._last_action_point_shot = None
+                    self._last_action_point_screen = (float(sx), float(sy))
+                    self._last_action_shot_id = ""
+            warn = self.check_point(sx, sy)
+            self.last_point_warning = warn
+            if warn and not force:
+                raise PointOutOfBounds(warn, x=sx, y=sy)
             if d == "background":
                 from . import background_input as bg_in
                 with self._lease():
-                    res = bg_in.deliver_click(self, x, y, button=button, count=int(count))
+                    res = bg_in.deliver_click(self, int(round(sx)), int(round(sy)),
+                                              button=button, count=int(count))
                 self.last_delivery_route = res.get("route")
                 self._forget()
                 return bool(res.get("ok"))
             with trace.span("imleç konumu"):
                 back = self._user_pointer() if restore_pointer else None
             if show_cursor:
-                self._agent_cursor(x, y)
+                self._agent_cursor(int(round(sx)), int(round(sy)))
             with self._lease(), trace.span("gönderim"):
-                self.desktop.click_and_return(x, y, button, int(count), back)
+                self.desktop.click_and_return(sx, sy, button, int(count), back)
             self._forget()
         return True
 
@@ -804,82 +1023,137 @@ class ComputerUseLinux:
         if button not in ("left", "right", "middle"):
             raise ValueError(f"bilinmeyen fare düğmesi: {button}")
 
-    def screen_point(self, x: float, y: float, from_shot: bool) -> tuple[int, int]:
+    def screen_point(self, x: float, y: float, from_shot: bool,
+                     shot_id: Optional[str] = None, *,
+                     _as_float: bool = False) -> tuple:
         if not (math.isfinite(x) and math.isfinite(y)):
             raise ValueError(f"geçersiz koordinatlar: ({x!r}, {y!r})")
-        if not from_shot:
-            return int(round(x)), int(round(y))   # int() eksi değerde sıfıra doğru keserdi
-        shot = self.last_screenshot()
-        if shot is None:
-            raise RuntimeError("kayıtlı ekran görüntüsü yok — önce screenshot alın")
-        if shot.width > 0 and shot.height > 0:
-            if not (0 <= x <= shot.width and 0 <= y <= shot.height):
-                raise ValueError(
-                    f"görüntü koordinatları sınır dışında: ({x}, {y}) "
-                    f"(beklenen aralık: 0..{shot.width}, 0..{shot.height})"
-                )
-        return shot.to_screen(x, y)
+        sid = (shot_id or "").strip()
+        if not (from_shot or sid):
+            return (float(x), float(y)) if _as_float else (int(round(x)), int(round(y)))
+        if sid:
+            shot = self.get_screenshot(sid)
+            if shot is None:
+                clean_sid = sid.lstrip("@")
+                raise StaleShot(f"ekran görüntüsü bulunamadı veya süresi doldu: {clean_sid}",
+                                shot_id=clean_sid)
+        else:
+            shot = self.last_screenshot()
+            if shot is None:
+                raise RuntimeError("kayıtlı ekran görüntüsü yok — önce screenshot alın")
+        if shot.layout_hash:
+            try:
+                cur_screens = self.screens()
+            except Exception:
+                cur_screens = []
+            if cur_screens and layout_fingerprint(cur_screens) != shot.layout_hash:
+                raise StaleShot("ekran düzeni değişti — yeni screenshot alın",
+                                shot_id=shot.shot_id)
+        pt = (shot.to_screen_float(x, y, strict_bounds=True)
+              if _as_float else shot.to_screen(x, y, strict_bounds=True))
+        self._last_action_point_shot = (float(x), float(y))
+        self._last_action_point_screen = (float(pt[0]), float(pt[1]))
+        self._last_action_shot_id = shot.shot_id
+        return pt
 
-    def move(self, x: float, y: float, from_shot: bool = False) -> bool:
+    def move(self, x: float, y: float, from_shot: bool = False,
+             shot_id: Optional[str] = None, force: bool = False) -> bool:
+        self.last_point_warning = None
+        use_shot = bool(from_shot or (shot_id and shot_id.strip()))
         with self._scope():
-            sx, sy = self.screen_point(x, y, from_shot)
+            sx, sy = self.screen_point(x, y, use_shot, shot_id=shot_id, _as_float=use_shot)
+            if not use_shot:
+                self._last_action_point_shot = None
+                self._last_action_point_screen = (float(sx), float(sy))
+                self._last_action_shot_id = ""
+            warn = self.check_point(sx, sy)
+            self.last_point_warning = warn
+            if warn and not force:
+                raise PointOutOfBounds(warn, x=sx, y=sy)
             with self._lease():
                 self.desktop.move(sx, sy)
             self._forget()
         return True
 
-    def scroll(self, dy: int, dx: int = 0, at: Optional[tuple[int, int]] = None,
-               restore_pointer: bool = True, delivery: str = "focus") -> bool:
+    def scroll(self, dy: int, dx: int = 0, at: Optional[tuple[float, float]] = None,
+               restore_pointer: bool = True, delivery: str = "focus",
+               from_shot: bool = False, shot_id: Optional[str] = None,
+               force: bool = False) -> bool:
         d = self._check_delivery(delivery)
         self.last_point_warning = None
         self.last_delivery_route = None
+        use_shot = bool(from_shot or (shot_id and shot_id.strip()))
         with trace.span("scroll"), self._scope():
-            if at:
-                self.last_point_warning = self.check_point(at[0], at[1])
+            if at is not None:
+                if use_shot:
+                    at = self.screen_point(at[0], at[1], True, shot_id=shot_id, _as_float=True)
+                else:
+                    self._last_action_point_shot = None
+                    self._last_action_point_screen = (float(at[0]), float(at[1]))
+                    self._last_action_shot_id = ""
+                warn = self.check_point(at[0], at[1])
+                self.last_point_warning = warn
+                if warn and not force:
+                    raise PointOutOfBounds(warn, x=at[0], y=at[1])
             if d == "background":
                 from . import background_input as bg_in
+                bg_at = (int(round(at[0])), int(round(at[1]))) if at is not None else None
                 with self._lease():
-                    res = bg_in.deliver_scroll(self, int(dy), int(dx), at=at)
+                    res = bg_in.deliver_scroll(self, int(dy), int(dx), at=bg_at)
                 self.last_delivery_route = res.get("route")
                 self._forget()
                 return bool(res.get("ok"))
-            back = self._user_pointer() if (at and restore_pointer) else None
-            if at:
-                self._agent_cursor(int(at[0]), int(at[1]))
+            back = self._user_pointer() if (at is not None and restore_pointer) else None
+            if at is not None:
+                self._agent_cursor(int(round(at[0])), int(round(at[1])))
             with self._lease():
-                if at:
-                    self.desktop.move(int(at[0]), int(at[1]))
+                if at is not None:
+                    self.desktop.move(float(at[0]), float(at[1]))
                 self.desktop.scroll(int(dy), int(dx))
                 if back is not None:
                     self.desktop.move(*back)
             self._forget()
         return True
 
-    def drag(self, x1: int, y1: int, x2: int, y2: int, button: str = "left",
-             steps: int = 12, delivery: str = "focus") -> bool:
+    def drag(self, x1: float, y1: float, x2: float, y2: float, button: str = "left",
+             steps: int = 12, delivery: str = "focus",
+             from_shot: bool = False, shot_id: Optional[str] = None,
+             force: bool = False) -> bool:
         self._check_button(button)
         d = self._check_delivery(delivery)
         steps = max(1, int(steps))
         self.last_point_warning = None
         self.last_delivery_route = None
+        use_shot = bool(from_shot or (shot_id and shot_id.strip()))
         with trace.span("drag"), self._scope():
+            if use_shot:
+                x1, y1 = self.screen_point(x1, y1, True, shot_id=shot_id, _as_float=True)
+                x2, y2 = self.screen_point(x2, y2, True, shot_id=shot_id, _as_float=True)
+            else:
+                self._last_action_point_shot = None
+                self._last_action_point_screen = (float(x2), float(y2))
+                self._last_action_shot_id = ""
             w1 = self.check_point(x1, y1)
             w2 = self.check_point(x2, y2)
             warns = [w for w in (f"başlangıç: {w1}" if w1 else None,
                                  f"bitiş: {w2}" if w2 else None) if w]
             if warns:
                 self.last_point_warning = "; ".join(warns)
+                if not force:
+                    raise PointOutOfBounds(self.last_point_warning,
+                                           x1=x1, y1=y1, x2=x2, y2=y2)
             if d == "background":
                 from . import background_input as bg_in
                 with self._lease():
-                    res = bg_in.deliver_drag(self, int(x1), int(y1), int(x2), int(y2), steps=steps)
+                    res = bg_in.deliver_drag(self, int(round(x1)), int(round(y1)),
+                                             int(round(x2)), int(round(y2)), steps=steps)
                 self.last_delivery_route = res.get("route")
                 self._forget()
                 return bool(res.get("ok"))
             back = self._user_pointer()
-            self._agent_cursor(int(x1), int(y1))
+            self._agent_cursor(int(round(x1)), int(round(y1)))
             with self._lease():
-                self.desktop.move(int(x1), int(y1))
+                self.desktop.move(float(x1), float(y1))
                 self.desktop.button(button, True)
                 try:
                     for i in range(1, steps + 1):
@@ -976,14 +1250,17 @@ class ComputerUseLinux:
                    max_width: int = 0, screen: Optional[str] = None,
                    region: Optional[tuple] = None, fmt: str = "png",
                    quality: int = 85, max_bytes: int = 0,
-                   save_path: Optional[str] = None) -> Screenshot:
+                   save_path: Optional[str] = None,
+                   overlay: str = "none", wait_fresh: bool = False,
+                   after_seq: int = 0, wait_ms: int = 350) -> Screenshot:
         """Ekran görüntüsü; istenirse tek pencereye, tek ekrana ya da bir
-        bölgeye kırpılır, küçültülür, JPEG/bayt sınırına uyarlanır veya diske
-        atomik olarak yazılır.
+        bölgeye kırpılır, küçültülür, JPEG/bayt sınırına uyarlanır, SoM/ızgara
+        katmanı çizilir veya diske atomik olarak yazılır.
 
         screen: None/"all" = tüm masaüstü; "active" = etkin pencerenin
         (yoksa imlecin) bulunduğu ekran; ad ("DP-4") ya da sıra ("0").
         region: (x, y, w, h) ekran koordinatı. Öncelik: pencere > bölge > ekran.
+        overlay: "none" | "som" | "grid". (frame_hash her zaman temiz kareden.)
 
         Ölçek ve orijin kaydedilir: `click_at(..., from_shot=True)` görüntü
         üzerindeki koordinatı ekran koordinatına kendisi çevirir.
@@ -991,7 +1268,9 @@ class ComputerUseLinux:
         with trace.span("screenshot"), self._scope():
             return self._screenshot(path, window_ref, max_width, screen, region,
                                     fmt=fmt, quality=quality, max_bytes=max_bytes,
-                                    save_path=save_path)
+                                    save_path=save_path, overlay=overlay,
+                                    wait_fresh=wait_fresh, after_seq=after_seq,
+                                    wait_ms=wait_ms)
 
     SCREENS_TTL = 5.0   # sn: monitör düzeni nadiren değişir; her karede KWin betiği (~30 ms) koşmasın
 
@@ -1047,7 +1326,8 @@ class ComputerUseLinux:
         orijin = en sol-üst ekranın köşesi, ölçek = görüntü genişliği /
         masaüstünün mantıksal genişliği. Yoksa HiDPI'da ya da negatif
         orijinli çoklu ekranda --from-shot ve kırpma yanlış piksele gider."""
-        if shot.scale != 1.0 or tuple(shot.origin) != (0, 0):
+        if (shot.scale != 1.0 or shot.scale_x is not None or shot.scale_y is not None
+                or tuple(shot.origin) != (0.0, 0.0)):
             return shot                         # arka uç zaten biliyor
         scr = [s for s in self.screens() if s.get("w") and s.get("h")]
         if not scr:
@@ -1061,8 +1341,11 @@ class ComputerUseLinux:
         sx, sy = shot.width / lw, shot.height / lh
         if abs(sx - sy) > 0.02:
             return shot                         # tüm masaüstü değil (ör. tek pencere): dokunma
-        shot.scale = round(sx, 4)
-        shot.origin = (x0, y0)
+        rsx, rsy = round(sx, 4), round(sy, 4)
+        shot.scale = rsx
+        shot.scale_x = rsx
+        shot.scale_y = rsy
+        shot.origin = (float(x0), float(y0))
         return shot
 
     @staticmethod
@@ -1135,13 +1418,54 @@ class ComputerUseLinux:
                     return raw, work
             nw = max(64, round(work.width * 0.8))
             nh = max(64, round(work.height * 0.8))
-            shot.scale *= nw / work.width
+            shot.scale_x = shot.eff_scale_x * (nw / work.width)
+            shot.scale_y = shot.eff_scale_y * (nh / work.height)
+            shot.scale = shot.scale_x
             work = work.resize((nw, nh), Image.LANCZOS, reducing_gap=3.0)
         return raw, work
 
+    def _collect_som_items(self, shot: Screenshot, window_ref: Optional[str] = None) -> list[dict[str, Any]]:
+        """Etkileşimli erişilebilirlik öğelerini kanıtlı ekran ve görüntü kutularına çevir."""
+        items: list[dict[str, Any]] = []
+        try:
+            s, _ = self.snapshot(window_ref or None)
+            if self._memo is not None and s.root is not None:
+                for node, _anc in snap._walk(s.root):
+                    if node.bounds:
+                        self._memo["el:" + node.ref] = node
+            for eid, entry in s.entries.items():
+                bref = entry.get("backend_ref", "")
+                if not bref:
+                    continue
+                rect, proven = self._safe_rect(bref)
+                if not proven or not rect or rect[2] <= 0 or rect[3] <= 0:
+                    continue
+                rx, ry, rw, rh = (float(v) for v in rect)
+                ix0, iy0 = shot.to_image(rx, ry)
+                ix1, iy1 = shot.to_image(rx + rw, ry + rh)
+                if ix1 <= ix0 or iy1 <= iy0:
+                    continue
+                if ix1 <= 0.0 or iy1 <= 0.0 or ix0 >= shot.width or iy0 >= shot.height:
+                    continue
+                items.append({
+                    "ref": f"@{s.sid}:{eid}",
+                    "role": entry.get("role", ""),
+                    "name": entry.get("name", ""),
+                    "bounds_shot": [ix0, iy0, ix1 - ix0, iy1 - iy0],
+                    "center_screen": [rx + rw / 2.0, ry + rh / 2.0],
+                })
+        except Exception:
+            return []
+        return items
+
     def _screenshot(self, path, window_ref, max_width, screen=None, region=None,
                     fmt: str = "png", quality: int = 85, max_bytes: int = 0,
-                    save_path: Optional[str] = None) -> Screenshot:
+                    save_path: Optional[str] = None, overlay: str = "none",
+                    wait_fresh: bool = False, after_seq: int = 0,
+                    wait_ms: int = 350) -> Screenshot:
+        overlay_norm = (overlay or "none").strip().lower()
+        if overlay_norm not in ("none", "som", "grid"):
+            raise ValueError(f"desteklenmeyen overlay kipi: {overlay!r} (none | som | grid)")
         fmt_norm = (fmt or "png").strip().lower()
         if fmt_norm == "jpg":
             fmt_norm = "jpeg"
@@ -1169,15 +1493,18 @@ class ComputerUseLinux:
                 wbounds = (picked["x"], picked["y"], picked["w"], picked["h"])
                 screen_name = str(picked.get("name", ""))
         from . import agent_cursor as ac
+        grab_ex = getattr(self.desktop, "screenshot_image_ex", None)
         grab = getattr(self.desktop, "screenshot_image", None)
         frame = None
         img = None
+        seq = 0
         hypr_bg = (
             window_ref and getattr(self.desktop, "name", "") == "hyprland"
             and (os.environ.get("CUL_HYPRLAND_BACKGROUND") == "1"
                  or os.environ.get("COMPUTER_USE_LINUX_HYPRLAND_BACKGROUND") == "1")
         )
         shot = None
+        frame_seqs: dict[int, int] = {}
         with ac.capture_lock():
             if hypr_bg:
                 import shutil
@@ -1189,64 +1516,136 @@ class ComputerUseLinux:
                         pw, ph = png_size(work_path)
                         if pw > 0 and ph > 0:
                             shot = Screenshot(path=work_path, width=pw, height=ph,
-                                              backend="grim-toplevel",
-                                              origin=(int(wbounds[0]), int(wbounds[1])),
+                                              backend="grim-toplevel", scale=1.0,
+                                              scale_x=1.0, scale_y=1.0,
+                                              origin=(float(wbounds[0]), float(wbounds[1])),
                                               display=os.environ.get("WAYLAND_DISPLAY"))
                             wbounds = None
                     except Exception:
                         shot = None
             if shot is None:
-                if grab is not None:
+                if (wait_fresh or int(after_seq or 0) > 0) and grab_ex is not None:
                     with trace.span("kare"):
+                        ex_res = None
                         try:
-                            frame = grab(crop=wbounds)
+                            ex_res = grab_ex(crop=wbounds, after_seq=int(after_seq or 0),
+                                             wait_ms=int(wait_ms))
                         except TypeError:
-                            frame = grab()
-                if frame is not None:
-                    img, origin, scale = frame
-                    shot = Screenshot(path=work_path, width=img.width, height=img.height,
-                                      backend="pipewire", scale=scale, origin=origin,
-                                      display=os.environ.get("WAYLAND_DISPLAY"))
-                else:
-                    shot = self._fit_geometry(self.desktop.screenshot(work_path))
+                            ex_res = grab_ex()
+                        if isinstance(ex_res, dict) and ex_res.get("img") is not None:
+                            img = ex_res["img"]
+                            raw_origin = ex_res.get("origin", (0.0, 0.0))
+                            origin = (float(raw_origin[0]), float(raw_origin[1]))
+                            sx = float(ex_res.get("scale_x") if ex_res.get("scale_x") is not None
+                                       else ex_res.get("scale", 1.0))
+                            sy = float(ex_res.get("scale_y") if ex_res.get("scale_y") is not None
+                                       else ex_res.get("scale", sx))
+                            seq = int(ex_res.get("seq") or 0)
+                            if isinstance(ex_res.get("seqs"), dict):
+                                frame_seqs = {int(k): int(v) for k, v in ex_res["seqs"].items()}
+                            shot = Screenshot(path=work_path, width=img.width, height=img.height,
+                                              backend="pipewire", scale=sx, scale_x=sx, scale_y=sy,
+                                              origin=origin, frame_seq=seq,
+                                              display=os.environ.get("WAYLAND_DISPLAY"))
+                if shot is None:
+                    if grab is not None:
+                        with trace.span("kare"):
+                            try:
+                                frame = grab(crop=wbounds)
+                            except TypeError:
+                                frame = grab()
+                    if frame is not None:
+                        img, raw_origin, raw_scale = frame
+                        sc_f = float(raw_scale)
+                        origin = (float(raw_origin[0]), float(raw_origin[1]))
+                        seq_fn = getattr(self.desktop, "frame_seq", None)
+                        if seq_fn is not None:
+                            try:
+                                seq = int(seq_fn() or 0)
+                            except Exception:
+                                seq = 0
+                        shot = Screenshot(path=work_path, width=img.width, height=img.height,
+                                          backend="pipewire", scale=sc_f, scale_x=sc_f, scale_y=sc_f,
+                                          origin=origin, frame_seq=seq,
+                                          display=os.environ.get("WAYLAND_DISPLAY"))
+                    else:
+                        shot = self._fit_geometry(self.desktop.screenshot(work_path))
+                        shot.origin = (float(shot.origin[0]), float(shot.origin[1]))
+                        shot.scale_x = shot.eff_scale_x
+                        shot.scale_y = shot.eff_scale_y
         crop = None
         if wbounds:
             # ekran koordinatı → görüntü pikseli (orijin ve ölçek platformdan gelir)
             x, y, ww, hh = wbounds
-            ox, oy, sc = shot.origin[0], shot.origin[1], shot.scale
-            crop = (max(0, round((x - ox) * sc)), max(0, round((y - oy) * sc)),
-                    min(shot.width, round((x + ww - ox) * sc)),
-                    min(shot.height, round((y + hh - oy) * sc)))
+            ox, oy = float(shot.origin[0]), float(shot.origin[1])
+            scx, scy = shot.eff_scale_x, shot.eff_scale_y
+            crop = (max(0, round((x - ox) * scx)), max(0, round((y - oy) * scy)),
+                    min(shot.width, round((x + ww - ox) * scx)),
+                    min(shot.height, round((y + hh - oy) * scy)))
             if crop[2] <= crop[0] or crop[3] <= crop[1]:
                 raise ValueError(f"pencere ekranın dışında: {window_ref}" if window_ref
                                  else "bölge ekranın dışında")
             if crop == (0, 0, shot.width, shot.height):
                 crop = None                    # kare zaten pencereye kırpılmış
         need_reencode = bool(crop or (max_width and shot.width > max_width)
-                             or fmt_norm == "jpeg" or max_bytes > 0)
+                             or fmt_norm == "jpeg" or max_bytes > 0
+                             or overlay_norm != "none")
+        clean_img = None
         if need_reencode:
             try:
                 from PIL import Image
             except ImportError as e:
-                raise RuntimeError("kırpma/küçültme/JPEG için Pillow gerekli "
+                raise RuntimeError("kırpma/küçültme/JPEG/katman için Pillow gerekli "
                                    "(pip install pillow)") from e
-            opened = None
+            from . import overlay as overlay_mod
             if img is None:
                 opened = Image.open(work_path)
                 img = opened.copy()
                 opened.close()
             if crop:
                 img = img.crop(crop)
-                shot.origin = (round(shot.origin[0] + crop[0] / shot.scale),
-                               round(shot.origin[1] + crop[1] / shot.scale))
+                shot.origin = (float(shot.origin[0]) + crop[0] / shot.eff_scale_x,
+                               float(shot.origin[1]) + crop[1] / shot.eff_scale_y)
             if max_width and img.width > max_width:
-                factor = max_width / img.width
-                shot.scale *= factor
-                img = img.resize((max_width, round(img.height * factor)), Image.LANCZOS,
-                                 reducing_gap=3.0)
+                new_w = int(max_width)
+                new_h = max(1, round(img.height * (new_w / img.width)))
+                shot.scale_x = shot.eff_scale_x * (new_w / img.width)
+                shot.scale_y = shot.eff_scale_y * (new_h / img.height)
+                shot.scale = shot.scale_x
+                img = img.resize((new_w, new_h), Image.LANCZOS, reducing_gap=3.0)
+            shot.width, shot.height = img.size
+            clean_img = img.copy()
+            shot.frame_hash = overlay_mod.clean_image_hash(clean_img)
+            if overlay_norm == "som":
+                items = self._collect_som_items(shot, window_ref=window_ref)
+                img, omap = overlay_mod.draw_som_overlay(img, items)
+                shot.overlay_mode = "som"
+                shot.overlay_map = omap
+            elif overlay_norm == "grid":
+                img = overlay_mod.draw_grid_overlay(img)
+                shot.overlay_mode = "grid"
+            pre_w, pre_h = img.size
             with trace.span(fmt_norm):
                 raw, final_img = self._encode_image(img, fmt_norm, quality, int(max_bytes), shot)
             shot.width, shot.height = final_img.size
+            if (pre_w > 0 and pre_h > 0 and final_img.size != (pre_w, pre_h)
+                    and shot.overlay_map):
+                rx = final_img.width / float(pre_w)
+                ry = final_img.height / float(pre_h)
+                rescaled_map: dict[str, dict[str, Any]] = {}
+                for k, entry in shot.overlay_map.items():
+                    ne = dict(entry)
+                    cs = entry.get("center_shot")
+                    if isinstance(cs, (list, tuple)) and len(cs) == 2:
+                        ne["center_shot"] = [round(cs[0] * rx, 1), round(cs[1] * ry, 1)]
+                    bs = entry.get("bounds_shot")
+                    if isinstance(bs, (list, tuple)) and len(bs) == 4:
+                        ne["bounds_shot"] = [
+                            round(bs[0] * rx), round(bs[1] * ry),
+                            max(1, round(bs[2] * rx)), max(1, round(bs[3] * ry)),
+                        ]
+                    rescaled_map[k] = ne
+                shot.overlay_map = rescaled_map
             if save_path:
                 self._atomic_place_new(raw, save_path)
                 shot.path = save_path
@@ -1254,6 +1653,12 @@ class ComputerUseLinux:
                 with open(work_path, "wb") as f:
                     f.write(raw)
         elif img is not None:
+            try:
+                from . import overlay as overlay_mod
+                clean_img = img.copy()
+                shot.frame_hash = overlay_mod.clean_image_hash(clean_img)
+            except Exception:
+                pass
             if save_path:
                 import io
                 buf = io.BytesIO()
@@ -1263,23 +1668,63 @@ class ComputerUseLinux:
             else:
                 with trace.span("png"):
                     img.save(work_path, compress_level=1)
-        elif save_path:
-            with open(work_path, "rb") as f:
-                self._atomic_place_new(f.read(), save_path)
-            shot.path = save_path
+        else:
+            try:
+                from PIL import Image
+                from . import overlay as overlay_mod
+                opened = Image.open(work_path)
+                clean_img = opened.copy()
+                opened.close()
+                shot.frame_hash = overlay_mod.clean_image_hash(clean_img)
+            except Exception:
+                pass
+            if save_path:
+                with open(work_path, "rb") as f:
+                    self._atomic_place_new(f.read(), save_path)
+                shot.path = save_path
+        scr = self.screens()
         shot.screen = screen_name
+        shot.shot_id = f"sh_{secrets.token_hex(4)}"
+        shot.screen_rects = scr
+        shot.layout_hash = layout_fingerprint(scr)
+        shot.target_window = window_ref or ""
+        shot.frame_seq = int(shot.frame_seq or seq or 0)
+        if clean_img is not None:
+            self._last_clean_shot = (shot.shot_id, clean_img.copy(), shot)
+            self._last_clean_seqs = dict(frame_seqs)
         _save_shot_meta(shot)
         return shot
 
     @staticmethod
-    def last_screenshot() -> Optional[Screenshot]:
+    def get_screenshot(shot_id: Optional[str] = None) -> Optional[Screenshot]:
+        sid = (shot_id or "").strip().lstrip("@")
+        if shot_id and shot_id.strip():
+            with _shots_lock(exclusive=False):
+                ring = _read_shots_ring_unlocked()
+            if sid:
+                for entry in reversed(ring):
+                    if entry.get("shot_id") == sid:
+                        try:
+                            return _screenshot_from_dict(entry)
+                        except (ValueError, TypeError, KeyError):
+                            break
+            raise StaleShot(f"ekran görüntüsü bulunamadı veya süresi doldu: {sid}", shot_id=sid)
+        with _shots_lock(exclusive=False):
+            ring = _read_shots_ring_unlocked()
+        for entry in reversed(ring):
+            try:
+                return _screenshot_from_dict(entry)
+            except (ValueError, TypeError, KeyError):
+                continue
         try:
-            with open(_shot_file("json")) as f:
-                d = json.load(f)
-            d["origin"] = tuple(d["origin"])
-            return Screenshot(**d)
+            with open(_shot_file("json"), encoding="utf-8") as f:
+                return _screenshot_from_dict(json.load(f))
         except (OSError, ValueError, TypeError, KeyError):
             return None
+
+    @staticmethod
+    def last_screenshot() -> Optional[Screenshot]:
+        return ComputerUseLinux.get_screenshot(None)
 
     def focus(self, ref: str) -> bool:
         with self._scope():
@@ -1289,14 +1734,80 @@ class ComputerUseLinux:
                 return self._gui().focus(ref)
 
     # --------------------------------------------- eylem sonrası + bekleme
+    def _capture_after_clean(
+        self,
+        b_shot: Optional[Screenshot],
+        before_seq: Optional[int],
+        settle: float,
+    ) -> tuple[Any, bool, bool]:
+        """Dış süreç (spectacle/grim) başlatmadan temiz sonrası kare yakala.
+        Dönüş: (görüntü, yeni_kare_mi, ex_doğrulandı_mı)."""
+        grab_ex = getattr(self.desktop, "screenshot_image_ex", None)
+        grab = getattr(self.desktop, "screenshot_image", None)
+        if grab_ex is None and grab is None:
+            return None, False, False
+        crop = None
+        if b_shot is not None and b_shot.width > 0 and b_shot.height > 0:
+            try:
+                crop = (
+                    float(b_shot.origin[0]),
+                    float(b_shot.origin[1]),
+                    float(b_shot.width) / b_shot.eff_scale_x,
+                    float(b_shot.height) / b_shot.eff_scale_y,
+                )
+            except Exception:
+                crop = None
+        saved_seqs = getattr(self, "_last_clean_seqs", None)
+        b_seq_scalar = int(before_seq if before_seq is not None else (getattr(b_shot, "frame_seq", 0) or 0))
+        b_seq_arg: Any = (
+            dict(saved_seqs)
+            if (before_seq is None and isinstance(saved_seqs, dict) and saved_seqs)
+            else b_seq_scalar
+        )
+        if grab_ex is not None:
+            try:
+                res = grab_ex(crop=crop, after_seq=b_seq_arg, wait_ms=int(max(0.0, settle) * 1000))
+            except TypeError:
+                try:
+                    res = grab_ex(crop=crop, after_seq=b_seq_scalar, wait_ms=int(max(0.0, settle) * 1000))
+                except TypeError:
+                    try:
+                        res = grab_ex()
+                    except Exception:
+                        res = None
+                except Exception:
+                    res = None
+            except Exception:
+                res = None
+            if isinstance(res, dict) and res.get("img") is not None:
+                res_seq = int(res.get("seq") or 0)
+                fresh = bool(res.get("changed")) or (b_seq_scalar > 0 and res_seq > b_seq_scalar)
+                return res["img"], fresh, True
+        if grab is not None:
+            try:
+                frame = grab(crop=crop)
+            except TypeError:
+                try:
+                    frame = grab()
+                except Exception:
+                    frame = None
+            except Exception:
+                frame = None
+            if frame is not None:
+                return frame[0], False, False
+        return None, False, False
+
     def after(self, window_ref: Optional[str] = None,
               before_windows: Optional[list[Window]] = None,
-              settle: Optional[float] = None) -> str:
+              settle: Optional[float] = None,
+              before_img: Any = None,
+              focus_point: Optional[tuple[float, float]] = None,
+              before_seq: Optional[int] = None,
+              visual: bool = True) -> str:
         """Eylemden sonra ne değişti: arayüzün durulması kısa süre beklenir,
-        etkin (ya da verilen) pencerenin eyleme açık öğeleri o pencerenin son
-        anlık görüntüsüyle karşılaştırılır. Yeni öğelerin ref'leri yazılır;
-        eski ref'ler kimlikle çözüldüğü için geçerli kalır. Önceki görüntü
-        yoksa etkileşimli ağacın tamamı döner."""
+        olay döngüsü boşaltılır, pencere/erişilebilirlik farkı ve (mümkünse)
+        temiz görsel fark ölçülerek [verdict: confirmed|suspected_noop|unverifiable]
+        eklenir."""
         if settle is None:
             try:
                 settle = float(os.environ.get("CUL_SETTLE", "0.15"))
@@ -1304,8 +1815,15 @@ class ComputerUseLinux:
                 settle = 0.15
         if settle > 0:
             time.sleep(settle)
-        lines: list[str] = []
+        window_changes: list[str] = []
+        vdiff: Optional[dict[str, Any]] = None
+        fresh_frame = False
+        verified_ex = False
+        changes: Optional[list[str]] = None
+        already_in_scope = self._memo is not None
         with trace.span("after"), self._scope():
+            if already_in_scope:
+                self._pump()
             try:
                 wins = self.windows()
             except Exception:
@@ -1316,27 +1834,71 @@ class ComputerUseLinux:
                 new = {w.ref: w for w in wins}
                 for r, w in new.items():
                     if r not in old:
-                        lines.append(f"+ pencere {r}  {w.app}  {w.title!r}")
+                        window_changes.append(f"+ pencere {r}  {w.app}  {w.title!r}")
                 for r, w in old.items():
                     if r not in new:
-                        lines.append(f"- pencere {r}  {w.title!r}")
+                        window_changes.append(f"- pencere {r}  {w.title!r}")
                 old_foc = next((w.ref for w in before_windows if w.focused), None)
                 if foc is not None and foc.ref != old_foc:
-                    lines.append(f"* odak → {foc.ref}  {foc.title!r}")
+                    window_changes.append(f"* odak → {foc.ref}  {foc.title!r}")
+            fp = focus_point
+            if visual:
+                last_clean = self._last_clean_shot
+                b_shot = last_clean[2] if (isinstance(last_clean, tuple) and len(last_clean) >= 3) else None
+                b_img = (before_img if before_img is not None else
+                         (last_clean[1] if (isinstance(last_clean, tuple) and len(last_clean) >= 2) else None))
+                if b_img is not None:
+                    a_img, fresh_frame, verified_ex = self._capture_after_clean(b_shot, before_seq, settle)
+                    if a_img is not None:
+                        if (fp is None and b_shot is not None
+                                and self._last_action_point_shot is not None
+                                and self._last_action_shot_id == getattr(b_shot, "shot_id", "")):
+                            fp = self._last_action_point_shot
+                        try:
+                            from . import overlay as overlay_mod
+                            vdiff = overlay_mod.visual_diff(b_img, a_img, focus_point=fp)
+                        except Exception:
+                            vdiff = None
+
+            def _finish(body_lines: list[str]) -> str:
+                has_win = bool(window_changes)
+                has_atspi = bool(changes)
+                has_vis = bool(vdiff and vdiff.get("changed"))
+                if has_win or has_atspi or has_vis:
+                    verdict = "confirmed"
+                elif vdiff is not None and (fresh_frame or (verified_ex and settle >= 0.25)) and not has_vis and not has_win and not has_atspi:
+                    verdict = "suspected_noop"
+                else:
+                    verdict = "unverifiable"
+                self.last_after_info = {
+                    "verdict": verdict,
+                    "visual_diff": vdiff,
+                    "atspi_changes": list(changes) if changes is not None else [],
+                    "window_changes": list(window_changes),
+                }
+                out = list(body_lines)
+                if vdiff is not None:
+                    extra = f" yerel={vdiff['local_changed_pixels']}px" if fp is not None else ""
+                    out.append(
+                        f"# görsel fark: değişti={vdiff['changed']} "
+                        f"oran={vdiff['changed_ratio']:.4f} mad={vdiff['mad']:.4f}{extra}"
+                    )
+                out.append(f"[verdict: {verdict}]")
+                return "\n".join(out)
+
             target = window_ref or (foc.ref if foc else None)
             if "gui" not in self.backends:
-                return "\n".join(lines or ["(erişilebilirlik ağacı yok — ekran görüntüsüyle doğrulayın)"])
+                return _finish(window_changes or ["(erişilebilirlik ağacı yok — ekran görüntüsüyle doğrulayın)"])
             try:
                 s, _ = self.snapshot(target)
             except Exception as e:
-                lines.append(f"# ağaç okunamadı: {e}")
-                return "\n".join(lines)
+                return _finish(window_changes + [f"# ağaç okunamadı: {e}"])
             head = f"# sonrası @{s.sid} — {s.window.title or s.window.app or s.window.ref}"
             prev = snap.previous(s.window.to_dict(), exclude=s.sid)
             if prev is None:
-                return "\n".join([head] + lines + [s.render(interactive=True).split("\n", 1)[-1]])
+                return _finish([head] + window_changes + [s.render(interactive=True).split("\n", 1)[-1]])
             changes = snap.diff(prev, s)
-            return "\n".join([head] + lines + (changes or ["(öğelerde değişiklik yok)"]))
+            return _finish([head] + window_changes + (changes or ["(öğelerde değişiklik yok)"]))
 
     def wait_for(self, element: Optional[str] = None, window_title: Optional[str] = None,
                  gone: Optional[str] = None, window_ref: Optional[str] = None,

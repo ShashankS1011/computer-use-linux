@@ -262,5 +262,89 @@ with input_lease(timeout=5):
 check("kira bırakılınca alınır (sırayla)", 1.0 <= waited < 4, f"{waited:.2f} sn")
 p.wait(5)
 
+print("ANLIK GÖRÜNTÜ — zengin diff ve pencere eşleme (v0.9)")
+def _mk_tree(win_ref: str, win_title: str, kids: list[Element]) -> Element:
+    r = Element(ref=win_ref, role=Role.FRAME, name=win_title)
+    r.children = kids
+    return r
+
+long_prefix = "a" * 65
+w_diff = Window(ref="atspi:9:0", title="Editör v1", app="ed", pid=999)
+old_kids = [
+    Element(ref="atspi:9:0/0", role=Role.BUTTON, name="Gönder", actions=["click"],
+            enabled=True, focused=False, bounds=(10, 20, 80, 30)),
+    Element(ref="atspi:9:0/1", role=Role.ENTRY, name="Not", value=long_prefix + "ESKI",
+            actions=["click"], enabled=True, focused=True, bounds=(10, 60, 200, 30)),
+    Element(ref="atspi:9:0/2", role=Role.BUTTON, name="Sabit", actions=["click"],
+            enabled=True, focused=False, bounds=(100, 20, 60, 30)),
+]
+old_snap = snap.take(_mk_tree(w_diff.ref, w_diff.title, old_kids), [w_diff])
+old_data = snap.load(old_snap.sid)
+
+new_kids = [
+    # enabled True->False, focused False->True, bounds shifted >2px (10->15)
+    Element(ref="atspi:9:0/0", role=Role.BUTTON, name="Gönder", actions=["click"],
+            enabled=False, focused=True, bounds=(15, 20, 80, 30)),
+    # value changed past char 60, focused True->False
+    Element(ref="atspi:9:0/1", role=Role.ENTRY, name="Not", value=long_prefix + "YENI",
+            actions=["click"], enabled=True, focused=False, bounds=(10, 60, 200, 30)),
+    # bounds shifted by exactly 2px -> MUST be ignored
+    Element(ref="atspi:9:0/2", role=Role.BUTTON, name="Sabit", actions=["click"],
+            enabled=True, focused=False, bounds=(102, 20, 60, 30)),
+]
+w_diff_renamed = Window(ref="atspi:9:0", title="Editör v2 (değiştirildi)", app="ed", pid=999)
+new_snap = snap.take(_mk_tree(w_diff_renamed.ref, w_diff_renamed.title, new_kids), [w_diff_renamed])
+dlines = snap.diff(old_data, new_snap)
+joined = "\n".join(dlines)
+
+check("take() enabled, focused ve value_hash alanlarını kaydeder",
+      old_snap.entries["e1"]["enabled"] is True
+      and old_snap.entries["e1"]["focused"] is False
+      and len(old_snap.entries["e2"]["value_hash"]) == 12,
+      str(old_snap.entries))
+check("diff() enabled değişimini yakalar",
+      any("[button] Gönder: devre dışı" in ln and f"ref=@{new_snap.sid}:e1" in ln for ln in dlines),
+      joined)
+check("diff() focused değişimini yakalar (odaklandı + odak çıktı)",
+      any("[button] Gönder: odaklandı" in ln for ln in dlines)
+      and any("[entry] Not: odak çıktı" in ln for ln in dlines),
+      joined)
+check("diff() 60 karakter sonrası değer değişimini value_hash ile yakalar",
+      any("(değer >60 karakter değişti)" in ln and f"ref=@{new_snap.sid}:e2" in ln for ln in dlines),
+      joined)
+check("diff() >2px konum değişimini yakalar",
+      any("taşındı [10, 20, 80, 30] → [15, 20, 80, 30]" in ln for ln in dlines),
+      joined)
+check("diff() <=2px konum değişimini yoksayar",
+      all("Sabit" not in ln for ln in dlines),
+      joined)
+
+# secret alanlarda value_hash boş olur
+sec_w = Window(ref="atspi:9:2", title="Parola", app="pw", pid=1001)
+sec_el = Element(ref="atspi:9:2/0", role=Role.ENTRY, name="Şifre", value="gizli123",
+                 actions=["click"], secret=True, bounds=(10, 10, 100, 24))
+sec_snap = snap.take(_mk_tree(sec_w.ref, sec_w.title, [sec_el]), [sec_w])
+check("gizli (secret) öğelerde value ve value_hash boştur",
+      sec_snap.entries["e1"]["value"] == "" and sec_snap.entries["e1"]["value_hash"] == "",
+      str(sec_snap.entries["e1"]))
+
+# previous(): aynı ref ile başlık değişse bile eşleşir, aynı pid + farklı ref (kardeş pencere) eşleşmez
+prev_renamed = snap.previous(w_diff_renamed.to_dict() if hasattr(w_diff_renamed, "to_dict")
+                             else {"ref": w_diff_renamed.ref, "pid": w_diff_renamed.pid,
+                                   "title": w_diff_renamed.title, "app": w_diff_renamed.app},
+                             exclude=new_snap.sid)
+check("previous() aynı pencere ref'inde başlık değişince önceki görüntüyü bulur",
+      prev_renamed is not None and prev_renamed["sid"] == old_snap.sid,
+      str(prev_renamed["sid"] if prev_renamed else None))
+
+sibling = {"ref": "atspi:9:1", "pid": 999, "title": "Başka Sekme", "app": "ed"}
+prev_sibling = snap.previous(sibling)
+check("previous() aynı pid + farklı ref kardeş pencereyi eşlemez",
+      prev_sibling is None,
+      str(prev_sibling["sid"] if prev_sibling else None))
+
+check("_ident_match ref ve pid yoksa False döner",
+      snap._ident_match({}, {}) is False)
+
 print(f"\nSNAPSHOT SONUÇ: {'GEÇTİ' if not fails else f'{fails} BAŞARISIZ'}")
 sys.exit(1 if fails else 0)

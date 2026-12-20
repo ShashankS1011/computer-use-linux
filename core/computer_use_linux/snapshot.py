@@ -25,6 +25,7 @@ projelerinden uyarlanmıştır; kod bu proje için Python'da yeniden yazıldı:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -277,6 +278,9 @@ def take(root: Element, windows: list[Window]) -> Snapshot:
             "dup_index": dup, "dup_count": len(groups[k]),
             "bounds": list(node.bounds) if node.bounds else None,
             "value": "" if node.secret else (node.value or "")[:60],  # kimlik değil: `after` farkı için
+            "enabled": bool(node.enabled),
+            "focused": bool(node.focused),
+            "value_hash": "" if node.secret else hashlib.sha1((node.value or "").encode("utf-8")).hexdigest()[:12],
         }
         refs[node.ref] = f"@{sid}:{eid}"
     nodes = _flatten_nodes(root, refs)
@@ -491,9 +495,11 @@ def resolve(ref: str, read_tree: Callable[[str], Element],
 
 # ------------------------------------------------------------ eylem sonrası fark
 def _ident_match(a: dict, b: dict) -> bool:
+    if a.get("ref") and b.get("ref") and a["ref"] == b["ref"]:
+        return True
     if a.get("pid") is not None and b.get("pid") is not None:
         return a["pid"] == b["pid"] and (a.get("title") or "") == (b.get("title") or "")
-    return a.get("ref") == b.get("ref")
+    return False
 
 
 def previous(ident: dict, exclude: str = "", within: float = 3600.0) -> Optional[dict]:
@@ -525,7 +531,7 @@ def _entry_key(e: dict) -> tuple:
 
 def diff(old: dict, new: Snapshot, limit: int = 40) -> list[str]:
     """Önceki anlık görüntüye göre değişen eyleme açık öğeler (+ eklendi, - gitti,
-    ~ değeri değişti). Ref'ler yeni anlık görüntünündür."""
+    ~ değeri/durumu/konumu değişti). Ref'ler yeni anlık görüntünündür."""
     olds = {_entry_key(e): e for e in old.get("entries", {}).values()}
     news = {_entry_key(e): (eid, e) for eid, e in new.entries.items()}
     lines: list[str] = []
@@ -536,9 +542,30 @@ def diff(old: dict, new: Snapshot, limit: int = 40) -> list[str]:
     for k, (eid, e) in news.items():
         if k not in olds:
             lines.append(f"+ {label(e)}  ref=@{new.sid}:{eid}")
-        elif (olds[k].get("value") or "") != (e.get("value") or ""):
-            lines.append(f"~ {label(e)}: {olds[k].get('value') or ''!r} → "
-                         f"{e.get('value') or ''!r}  ref=@{new.sid}:{eid}")
+            continue
+        oe = olds[k]
+        old_val = oe.get("value") or ""
+        new_val = e.get("value") or ""
+        old_hash = oe.get("value_hash")
+        new_hash = e.get("value_hash")
+        hash_changed = (old_hash is not None and new_hash is not None
+                        and old_hash != new_hash)
+        if old_val != new_val:
+            lines.append(f"~ {label(e)}: {old_val!r} → {new_val!r}  ref=@{new.sid}:{eid}")
+        elif hash_changed:
+            lines.append(f"~ {label(e)}: {old_val!r} → {new_val!r}  ref=@{new.sid}:{eid} (değer >60 karakter değişti)")
+        if "enabled" in oe and "enabled" in e and bool(oe["enabled"]) != bool(e["enabled"]):
+            new_en = bool(e["enabled"])
+            lines.append(f"~ {label(e)}: {'etkin' if new_en else 'devre dışı'}  ref=@{new.sid}:{eid}")
+        if "focused" in oe and "focused" in e and bool(oe["focused"]) != bool(e["focused"]):
+            new_foc = bool(e["focused"])
+            lines.append(f"~ {label(e)}: {'odaklandı' if new_foc else 'odak çıktı'}  ref=@{new.sid}:{eid}")
+        ob, nb = oe.get("bounds"), e.get("bounds")
+        if (isinstance(ob, (list, tuple)) and len(ob) == 4
+                and isinstance(nb, (list, tuple)) and len(nb) == 4
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (*ob, *nb))):
+            if any(abs(float(nb[i]) - float(ob[i])) > 2 for i in range(4)):
+                lines.append(f"~ {label(e)}: taşındı {list(ob)} → {list(nb)}  ref=@{new.sid}:{eid}")
     for k, e in olds.items():
         if k not in news:
             lines.append(f"- {label(e)}")

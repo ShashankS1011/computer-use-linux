@@ -210,8 +210,9 @@ with mock.patch.dict(os.environ, {"CUL_CURSOR": "0"}):
 
 # ------------------------------------------------- Wayland konum çevirisi
 class Win:
-    def __init__(self, ref, title, pid, bounds):
+    def __init__(self, ref, title, pid, bounds, client_bounds=None):
         self.ref, self.title, self.pid, self.bounds = ref, title, pid, bounds
+        self.client_bounds = client_bounds
 
 
 def offset_nr(frames, wm):
@@ -224,11 +225,15 @@ def offset_nr(frames, wm):
 
 R = "atspi:23:0/0/9/15"
 kcalc = Win("atspi:23:0", "", 7, (0, 0, 640, 480))
-nr = offset_nr([kcalc], [Win("win:a", "K Hesap", 7, (639, 285, 642, 509))])
+nr = offset_nr([kcalc], [Win("win:a", "K Hesap", 7, (639, 285, 642, 509),
+                             client_bounds=(640, 313, 640, 480))])
 rect, proven = nr._screen_bounds(R)
 check("Wayland: pencere + dekorasyon eklenir",
       rect == (8 + 640, 214 + 313, 100, 56), str(rect))
 check("Wayland: pencere içindeyse kanıtlı", proven is True)
+nr_unmatched = offset_nr([kcalc], [Win("win:a", "K Hesap", 7, (639, 285, 642, 509))])
+_, proven_unmatched = nr_unmatched._screen_bounds(R)
+check("Wayland: client_bounds yoksa boyut farkında kanıtsız", proven_unmatched is False)
 x11 = Win("atspi:23:0", "", 7, (640, 313, 640, 480))
 nr = offset_nr([x11], [Win("win:a", "K", 7, (639, 285, 642, 509))])
 check("X11: konum zaten ekranda, fark 0", nr.bounds(R) == (640 + 8, 313 + 214, 100, 56)
@@ -237,7 +242,8 @@ nr = offset_nr([kcalc], [])
 check("pencere yöneticisinde yoksa fark 0", nr.bounds(R) == (8, 214, 100, 56))
 titled = Win("atspi:23:0", "~ : claude", 7, (0, 0, 911, 480))
 nr = offset_nr([titled], [Win("win:b", "başka", 7, (0, 0, 911, 480)),
-                          Win("win:a", "~ : claude — Konsole", 7, (100, 100, 913, 509))])
+                          Win("win:a", "~ : claude — Konsole", 7, (100, 100, 913, 509),
+                              client_bounds=(101, 128, 911, 480))])
 check("aynı pid: başlığa göre seçer", nr.bounds(R)[0] == 8 + 101, str(nr.bounds(R)))
 gui = FakeGui((8, 214, 100, 56))
 nr = make(gui, [])
@@ -246,7 +252,8 @@ check("atspi olmayan ref'e dokunmaz", nr.bounds("uia:1") == (8, 214, 100, 56))
 # KANITLANABİLİRLİK: pencere dışına düşen konumda imleç gösterilmez
 far = Win("atspi:23:0", "", 7, (0, 0, 640, 480))
 gui = FakeGui((5000, 5000, 40, 20)); gui.windows = lambda: [far]
-nr = make(gui, []); nr.windows = lambda: [Win("win:a", "K Hesap", 7, (639, 285, 642, 509))]
+nr = make(gui, []); nr.windows = lambda: [Win("win:a", "K Hesap", 7, (639, 285, 642, 509),
+                                               client_bounds=(640, 313, 640, 480))]
 _, proven = nr._screen_bounds(R)
 check("pencere dışı konum kanıtsız", proven is False)
 sent = []; nr2 = make(gui, sent); nr2.windows = nr.windows
