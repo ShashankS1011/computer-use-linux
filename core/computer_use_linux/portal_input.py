@@ -20,11 +20,15 @@ Soket protokolü (satır başına bir komut, yanıt tek satır "OK ..."/"ERR ...
     SCROLL dy [dx]           tekerlek adımı (+aşağı / +sağ)
     KEY combo                ör. ctrl+shift+t, Return, alt+F4
     TYPE "<json-metin>"      JSON dizesi (çok satırlı metin güvenle taşınır)
+    SEQ                      açık ekran yayınlarının son kare sıra numaraları
     FRAME "<json-yol>" [x y w h]
                              ekran yayınının son karesi → ham bayt dosyası; yanıt
                              "OK w h satır_adımı pil_ham_modu ekran_x ekran_y ekran_w ekran_h
                              [kırpma_x kırpma_y tam_w tam_h]". x y w h (mantıksal piksel)
                              verilirse yalnızca o dikdörtgen yazılır (pencere görüntüsü).
+    FRAME_AFTER "<json-yol>" <after_seq> <wait_ms> [x y w h]
+                             after_seq'ten yeni kareyi wait_ms ms bekler; yanıt FRAME +
+                             "SEQ <n> CHANGED <0|1>".
     RECORD "<json-yol>" [fps]
                              ilk ekranı sabit fps (varsayılan 30) H.264 olarak .mkv
                              dosyasına kaydetmeye başla (yüksek kalite, 4:4:4)
@@ -37,8 +41,9 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
-from typing import Optional
+from typing import Any, Optional
 
 def _runtime() -> str:
     d = os.environ.get("XDG_RUNTIME_DIR")
@@ -146,6 +151,7 @@ class PortalSession:
         self.devices = 0                # portalın verdiği cihaz maskesi (1 klavye, 2 fare)
         self._pos: Optional[tuple[float, float]] = None   # son gönderilen imleç konumu
         self._held: set[str] = set()                       # basılı fare tuşları
+        self._last_refresh = 0.0
         self._counter = 0
         self._sender = self.bus.get_unique_name()[1:].replace(".", "_")
 
@@ -216,9 +222,60 @@ class PortalSession:
             raise RuntimeError("portal ekran yayını vermedi; mutlak tıklama yapılamaz")
         for st in self.streams:
             st["sx"] = st["sy"] = 1.0   # masaüstü pikseli → yayın pikseli
-        if len(self.streams) > 1 and not any("position" in props
-                                              for _, props in res.get("streams", [])):
+        raw_streams = res.get("streams", [])
+        if len(self.streams) > 1 and (
+            any("position" not in props for _, props in raw_streams)
+            or len({(s["x"], s["y"]) for s in self.streams}) < len(self.streams)
+        ):
             self._place_streams()
+
+    def refresh_streams(self, force: bool = False) -> bool:
+        """Ekran düzeni değişmişse KWin çıkışlarından yayın geometrisini güncelle."""
+        now = time.monotonic()
+        if not force and now - getattr(self, "_last_refresh", 0.0) < 2.0:
+            return False
+        self._last_refresh = now
+        if not self.streams:
+            return False
+        try:
+            try:
+                from . import kwin  # type: ignore[attr-defined]
+            except ImportError:
+                sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+                from computer_use_linux import kwin
+            outs = kwin.screens()
+        except Exception:
+            return False
+        if not outs:
+            return False
+        by_name = {o.get("name"): o for o in outs if o.get("name")}
+        changed = False
+        unmatched = False
+        for st in self.streams:
+            name = st.get("output")
+            o = by_name.get(name) if name else None
+            if o is None:
+                unmatched = True
+                continue
+            old_w, old_h = st.get("w", 0), st.get("h", 0)
+            old_sx, old_sy = st.get("sx", 1.0), st.get("sy", 1.0)
+            phys_w = old_w * old_sx
+            phys_h = old_h * old_sy
+            new_x, new_y, new_w, new_h = int(o["x"]), int(o["y"]), int(o["w"]), int(o["h"])
+            new_sx = phys_w / new_w if new_w else old_sx
+            new_sy = phys_h / new_h if new_h else old_sy
+            if (st["x"], st["y"], st["w"], st["h"]) != (new_x, new_y, new_w, new_h) or (
+                abs(old_sx - new_sx) > 1e-6 or abs(old_sy - new_sy) > 1e-6
+            ):
+                st.update(x=new_x, y=new_y, w=new_w, h=new_h, sx=new_sx, sy=new_sy)
+                changed = True
+        if len(outs) != len(self.streams) or unmatched:
+            try:
+                self._place_streams()
+                changed = True
+            except Exception:
+                pass
+        return changed
 
     # ------------------------------------------- çoklu ekran yerleşimi
     def _place_streams(self) -> None:
@@ -300,6 +357,14 @@ class PortalSession:
         for s in self.streams:
             if s["x"] <= x < s["x"] + s["w"] and s["y"] <= y < s["y"] + s["h"]:
                 return s, (x - s["x"]) * s.get("sx", 1.0), (y - s["y"]) * s.get("sy", 1.0)
+        if hasattr(self, "refresh_streams"):
+            try:
+                if self.refresh_streams(force=True):
+                    for s in self.streams:
+                        if s["x"] <= x < s["x"] + s["w"] and s["y"] <= y < s["y"] + s["h"]:
+                            return s, (x - s["x"]) * s.get("sx", 1.0), (y - s["y"]) * s.get("sy", 1.0)
+            except Exception:
+                pass
         raise ValueError(f"({x:.0f},{y:.0f}) hiçbir ekranın içinde değil; "
                          f"ekranlar: {self.screens_text()}")
 
@@ -515,6 +580,10 @@ class Grabber:
         self.pipes: dict[int, tuple] = {}   # PipeWire düğümü → (boru hattı, appsink)
         self.last_use = 0.0
         self.rec: Optional[tuple] = None     # (boru hattı, yol, başlangıç)
+        self._cond = threading.Condition()
+        self._latest: dict[int, tuple[int, int, int, float, Any]] = {}  # (gen, seq, pts, mono_ts, sample)
+        self._gen: dict[int, int] = {}
+        self._closed: set[int] = set()
 
     @staticmethod
     def available() -> bool:
@@ -541,16 +610,54 @@ class Grabber:
             f"pipewiresrc fd={fd} path={node} do-timestamp=true ! "
             "video/x-raw,format={BGRx,BGRA,RGBx,RGBA,xRGB,ARGB} ! "
             "appsink name=sink max-buffers=1 drop=true sync=false "
-            "emit-signals=false enable-last-sample=true")
+            "emit-signals=true enable-last-sample=true")
         sink = pipe.get_by_name("sink")
+        with self._cond:
+            self._closed.discard(node)
+            self._latest.pop(node, None)
+            gen = self._gen.get(node, 0) + 1
+            self._gen[node] = gen
+        sink.connect("new-sample", self._on_new_sample, node, gen)
         if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             pipe.set_state(Gst.State.NULL)
+            with self._cond:
+                self._gen[node] = self._gen.get(node, 0) + 1
+                self._closed.add(node)
+                self._cond.notify_all()
             raise RuntimeError("PipeWire akışı başlatılamadı")
         if not self.pipes:
             from gi.repository import GLib
             GLib.timeout_add_seconds(5, self._idle_check)
         self.pipes[node] = (pipe, sink)
         return pipe, sink
+
+    def _on_new_sample(self, sink, node: int, gen: Optional[int] = None):
+        from gi.repository import Gst
+        sample = sink.emit("pull-sample")
+        if sample is None:
+            return Gst.FlowReturn.OK
+        buf = sample.get_buffer()
+        if buf is None or buf.get_size() <= 0:
+            return Gst.FlowReturn.OK
+        raw_pts = buf.pts
+        pts = int(raw_pts) if raw_pts != Gst.CLOCK_TIME_NONE else -1
+        mono_ts = time.monotonic()
+        with self._cond:
+            cur_gen = self._gen.get(node, 0)
+            if gen is not None and gen != cur_gen:
+                return Gst.FlowReturn.OK
+            if node in self._closed:
+                return Gst.FlowReturn.OK
+            prev = self._latest.get(node)
+            seq = (prev[1] + 1) if prev is not None else 1
+            self._latest[node] = (cur_gen, seq, pts, mono_ts, sample)
+            self._cond.notify_all()
+        return Gst.FlowReturn.OK
+
+    def current_seq(self, node: int) -> int:
+        with self._cond:
+            entry = self._latest.get(node)
+            return entry[1] if entry is not None else 0
 
     def _idle_check(self) -> bool:
         if self.pipes and time.monotonic() - self.last_use > self.IDLE:
@@ -606,10 +713,20 @@ class Grabber:
     def stop(self, node: Optional[int] = None) -> None:
         """Yayın(lar)ı kapat: node verilirse yalnızca o ekranınkini."""
         from gi.repository import Gst
-        for n in ([node] if node is not None else list(self.pipes)):
+        targets = [node] if node is not None else list(self.pipes)
+        entries = []
+        for n in targets:
             entry = self.pipes.pop(n, None)
             if entry is not None:
-                entry[0].set_state(Gst.State.NULL)
+                entries.append(entry)
+        # self._cond tutulmadan state değişimi: appsink callback ile kilitlenme yok
+        for entry in entries:
+            entry[0].set_state(Gst.State.NULL)
+        with self._cond:
+            for n in targets:
+                self._gen[n] = self._gen.get(n, 0) + 1
+                self._closed.add(n)
+            self._cond.notify_all()
 
     @staticmethod
     def _error(pipe) -> Optional[str]:
@@ -617,9 +734,7 @@ class Grabber:
         msg = pipe.get_bus().pop_filtered(Gst.MessageType.ERROR)
         return msg.parse_error()[0].message if msg else None
 
-    def frame(self, path: str, crop=None, stream=None):
-        """stream: kare alınacak ekran (self.p.streams öğesi); None = ilk ekran."""
-        self.last_use = time.monotonic()
+    def _ensure_pipe(self, stream):
         if stream is None:
             if not self.p.streams:
                 raise RuntimeError("ekran yayını yok")
@@ -631,8 +746,18 @@ class Grabber:
             entry = None
         if entry is None:
             entry = self._start(node)
-        pipe, sink = entry
+        return stream, node, entry[0], entry[1]
+
+    def frame(self, path: str, crop=None, stream=None):
+        """stream: kare alınacak ekran (self.p.streams öğesi); None = ilk ekran."""
+        self.last_use = time.monotonic()
+        stream, node, pipe, sink = self._ensure_pipe(stream)
         sample = sink.get_property("last-sample")
+        if sample is None:
+            with self._cond:
+                latest = self._latest.get(node)
+                if latest is not None:
+                    sample = latest[4]
         if sample is None:                    # yeni akış: ilk kare birazdan gelir
             # (pipewiresrc kendi iş parçacığında çalışır; ana döngüyü
             # döndürmeye gerek yok — döndürmek soket işleyicisini iç içe çağırırdı)
@@ -644,9 +769,78 @@ class Grabber:
                     raise RuntimeError(f"PipeWire: {err}")
                 time.sleep(0.005)
                 sample = sink.get_property("last-sample")
+                if sample is None:
+                    with self._cond:
+                        latest = self._latest.get(node)
+                        if latest is not None:
+                            sample = latest[4]
+                        if node in self._closed:
+                            break
         if sample is None:
             raise RuntimeError("yayından kare gelmedi")
         return self._save(sample, path, crop, stream)
+
+    def frame_after(self, path: str, after_seq: int = 0, wait_ms: int = 0,
+                    crop=None, stream=None):
+        """after_seq'ten yeni kare gelene kadar wait_ms ms bekler.
+        Dönüş: (save_tuple, seq, changed). Süre dolarsa changed=False (hata değil)."""
+        self.last_use = time.monotonic()
+        stream, node, pipe, sink = self._ensure_pipe(stream)
+        after_seq = int(after_seq)
+        deadline = time.monotonic() + max(0.0, float(wait_ms) / 1000.0)
+        sample = None
+        seq = 0
+        closed = False
+        while True:
+            err = self._error(pipe)
+            if err:
+                self.stop(node)
+                raise RuntimeError(f"PipeWire: {err}")
+            with self._cond:
+                latest = self._latest.get(node)
+                if latest is not None:
+                    seq = latest[1]
+                    sample = latest[4]
+                    if seq > after_seq:
+                        break
+                if node in self._closed:
+                    closed = True
+                    break
+                rem = deadline - time.monotonic()
+                if rem <= 0.0:
+                    break
+                self._cond.wait(timeout=min(rem, 0.05))
+                latest = self._latest.get(node)
+                if latest is not None:
+                    seq = latest[1]
+                    sample = latest[4]
+                    if seq > after_seq:
+                        break
+                if node in self._closed:
+                    closed = True
+                    break
+        if sample is None and not closed:
+            end = time.monotonic() + self.FIRST_FRAME
+            while sample is None and time.monotonic() < end:
+                err = self._error(pipe)
+                if err:
+                    self.stop(node)
+                    raise RuntimeError(f"PipeWire: {err}")
+                with self._cond:
+                    latest = self._latest.get(node)
+                    if latest is not None:
+                        seq = latest[1]
+                        sample = latest[4]
+                        break
+                    if node in self._closed:
+                        break
+                sample = sink.get_property("last-sample")
+                if sample is not None:
+                    break
+                time.sleep(0.005)
+        if sample is None:
+            raise RuntimeError("yayından kare gelmedi")
+        return self._save(sample, path, crop, stream), seq, seq > after_seq
 
     @staticmethod
     def _save(sample, path: str, crop=None, stream=None):
@@ -761,9 +955,16 @@ class Daemon:
         if cmd == "PING":
             return "OK pong"
         if cmd == "STATUS":
+            if isinstance(p, PortalSession) and hasattr(p, "refresh_streams"):
+                p.refresh_streams(force=False)
             return "OK " + json.dumps({"screens": p.streams, "pointer": self.last,
                                        "keyboard_granted": bool(p.devices & 1),
                                        "pointer_granted": bool(p.devices & 2)})
+        if cmd == "SEQ":
+            if isinstance(p, MutterSession) or not hasattr(self.grab, "current_seq"):
+                return "OK " + json.dumps({"seqs": {}, "screens": p.streams})
+            seqs = {str(st["node"]): int(self.grab.current_seq(st["node"])) for st in p.streams}
+            return "OK " + json.dumps({"seqs": seqs, "screens": p.streams})
         if cmd == "MOVE":
             x, y = float(args[0]), float(args[1])
             p.move(x, y)
@@ -842,6 +1043,30 @@ class Daemon:
             w, h, stride, raw, cx, cy, fw, fh = self.grab.frame(path, crop=crop, stream=s)
             return (f"OK {w} {h} {stride} {raw} {s['x']} {s['y']} {s['w']} {s['h']} "
                     f"{cx} {cy} {fw} {fh}")
+        if cmd == "FRAME_AFTER":
+            path, end = json.JSONDecoder().raw_decode(rest.strip())
+            tail = rest.strip()[end:].strip().split()
+            if not isinstance(path, str) or not os.path.isabs(path):
+                raise ValueError("FRAME_AFTER mutlak yol (JSON dizesi) bekler")
+            if len(tail) < 2:
+                raise ValueError("FRAME_AFTER: \"yol\" after_seq wait_ms [x y w h]")
+            after_seq = int(tail[0])
+            wait_ms = int(tail[1])
+            crop = [float(v) for v in tail[2:]] if len(tail) > 2 else None
+            if crop is not None and len(crop) != 4:
+                raise ValueError("FRAME_AFTER kırpma: x y w h")
+            if isinstance(p, MutterSession):
+                return "ERR FRAME_AFTER yalnız portal oturumunda (Mutter oturumunda ekran yayını yok)"
+            s = pick_stream(p.streams, crop)
+            if crop is None:
+                (w, h, stride, raw), seq, changed = self.grab.frame_after(
+                    path, after_seq=after_seq, wait_ms=wait_ms, stream=s)
+                return (f"OK {w} {h} {stride} {raw} {s['x']} {s['y']} {s['w']} {s['h']} "
+                        f"SEQ {seq} CHANGED {1 if changed else 0}")
+            (w, h, stride, raw, cx, cy, fw, fh), seq, changed = self.grab.frame_after(
+                path, after_seq=after_seq, wait_ms=wait_ms, crop=crop, stream=s)
+            return (f"OK {w} {h} {stride} {raw} {s['x']} {s['y']} {s['w']} {s['h']} "
+                    f"{cx} {cy} {fw} {fh} SEQ {seq} CHANGED {1 if changed else 0}")
         if cmd == "RECORD":
             path, end = json.JSONDecoder().raw_decode(rest.strip())
             tail = rest.strip()[end:].strip()
@@ -1033,19 +1258,7 @@ def _gnome_session() -> bool:
     return "gnome" in (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower()
 
 
-def frame_image(crop=None):
-    """Ekran yayınının son karesi: (PIL RGB görüntüsü, ekran orijini (x, y),
-    ölçek = görüntü pikseli / mantıksal piksel). crop=(x, y, w, h) mantıksal
-    piksel verilirse servis yalnızca o bölgeyi yazar (eski servis bunu bilmez:
-    tam kare gelir, çağıran kırpar). Servis yoksa ve kayıtlı izin de yoksa
-    başlatmaz (izin diyaloğu açmamak için) — RuntimeError.
-
-    Çoklu ekranda her ekranın yayını ayrıdır: dikdörtgen (crop yoksa tüm
-    masaüstü) ekranlara bölünür, her parça ayrı istenir ve tek görüntüde
-    birleştirilir. Tek ekrana düşen dikdörtgen tek istekle gelir."""
-    screens = _screens()
-    if len(screens) <= 1:
-        return _frame_one(crop)
+def _crop_parts(screens: list, crop):
     if crop is None:
         x0 = min(st["x"] for st in screens)
         y0 = min(st["y"] for st in screens)
@@ -1061,19 +1274,121 @@ def frame_image(crop=None):
             parts.append((ix0, iy0, ix1 - ix0, iy1 - iy0))
     if not parts:
         raise ValueError("kırpma dikdörtgeni ekranın dışında")
+    return crop, parts
+
+
+def _stitch_pieces(pieces: list[dict], crop) -> dict:
+    from PIL import Image
+    scale_x = max(p["scale_x"] for p in pieces)
+    scale_y = max(p["scale_y"] for p in pieces)
+    ox, oy = float(crop[0]), float(crop[1])
+    canvas = Image.new("RGB", (max(1, round(crop[2] * scale_x)), max(1, round(crop[3] * scale_y))))
+    for p in pieces:
+        img = p["img"]
+        px, py = p["origin"]
+        psx, psy = p["scale_x"], p["scale_y"]
+        if abs(psx - scale_x) > 1e-6 or abs(psy - scale_y) > 1e-6:
+            img = img.resize((round(img.width * scale_x / psx), round(img.height * scale_y / psy)),
+                             Image.LANCZOS)
+        canvas.paste(img, (round((px - ox) * scale_x), round((py - oy) * scale_y)))
+    return {
+        "img": canvas,
+        "origin": (ox, oy),
+        "scale": scale_x,
+        "scale_x": scale_x,
+        "scale_y": scale_y,
+        "seq": max(p["seq"] for p in pieces),
+        "seqs": {k: v for p in pieces for k, v in (p.get("seqs") or {}).items()},
+        "changed": any(p["changed"] for p in pieces),
+    }
+
+
+def frame_image(crop=None):
+    """Ekran yayınının son karesi: (PIL RGB görüntüsü, ekran orijini (x, y),
+    ölçek = görüntü pikseli / mantıksal piksel). crop=(x, y, w, h) mantıksal
+    piksel verilirse servis yalnızca o bölgeyi yazar (eski servis bunu bilmez:
+    tam kare gelir, çağıran kırpar). Servis yoksa ve kayıtlı izin de yoksa
+    başlatmaz (izin diyaloğu açmamak için) — RuntimeError.
+
+    Çoklu ekranda her ekranın yayını ayrıdır: dikdörtgen (crop yoksa tüm
+    masaüstü) ekranlara bölünür, her parça ayrı istenir ve tek görüntüde
+    birleştirilir. Tek ekrana düşen dikdörtgen tek istekle gelir."""
+    screens = _screens()
+    if len(screens) <= 1:
+        return _frame_one(crop)
+    crop, parts = _crop_parts(screens, crop)
     if len(parts) == 1:
         return _frame_one(parts[0])
-    pieces = [_frame_one(r) for r in parts]
-    from PIL import Image
-    scale = max(sc for _, _, sc in pieces)
-    ox, oy = round(crop[0]), round(crop[1])
-    canvas = Image.new("RGB", (max(1, round(crop[2] * scale)), max(1, round(crop[3] * scale))))
-    for img, (px, py), sc in pieces:
-        if abs(sc - scale) > 1e-6:
-            img = img.resize((round(img.width * scale / sc), round(img.height * scale / sc)),
-                             Image.LANCZOS)
-        canvas.paste(img, (round((px - ox) * scale), round((py - oy) * scale)))
-    return canvas, (ox, oy), scale
+    pieces = [_frame_one_ex(r, after_seq=None) for r in parts]
+    stitched = _stitch_pieces(pieces, crop)
+    return stitched["img"], stitched["origin"], stitched["scale"]
+
+
+def _seq_for_rect(screens: list, rect, after_seq) -> int:
+    if not isinstance(after_seq, dict):
+        return int(after_seq or 0)
+    if not screens or rect is None:
+        return min((int(v) for v in after_seq.values()), default=0)
+    best = max(screens, key=lambda st: _overlap(rect, (st["x"], st["y"], st["w"], st["h"])))
+    node = best.get("node")
+    if node in after_seq:
+        return int(after_seq[node])
+    if str(node) in after_seq:
+        return int(after_seq[str(node)])
+    return 0
+
+
+def _node_for_rect(screens: list, rect) -> Optional[int]:
+    if not screens:
+        return None
+    if len(screens) == 1:
+        return int(screens[0]["node"]) if "node" in screens[0] else None
+    if rect is None:
+        return None
+    best = max(screens, key=lambda st: _overlap(rect, (st["x"], st["y"], st["w"], st["h"])))
+    if _overlap(rect, (best["x"], best["y"], best["w"], best["h"])) <= 0:
+        return None
+    return int(best["node"]) if "node" in best else None
+
+
+def frame_image_ex(crop=None, after_seq: int | dict[int, int] = 0, wait_ms: int = 0) -> dict:
+    """FRAME_AFTER üzerinden kare ve sıra/ölçek meta verisi döndürür.
+    after_seq int ya da {node: seq} sözlüğü olabilir.
+    Eski daemon FRAME_AFTER bilmiyorsa şeffaf olarak FRAME'e düşer."""
+    screens = _screens()
+    if len(screens) <= 1:
+        res = _frame_one_ex(crop, after_seq=_seq_for_rect(screens, crop, after_seq), wait_ms=wait_ms)
+        node = _node_for_rect(screens, crop)
+        res["seqs"] = {node: res["seq"]} if node is not None else {}
+        return res
+    crop, parts = _crop_parts(screens, crop)
+    if len(parts) == 1:
+        res = _frame_one_ex(parts[0], after_seq=_seq_for_rect(screens, parts[0], after_seq), wait_ms=wait_ms)
+        node = _node_for_rect(screens, parts[0])
+        res["seqs"] = {node: res["seq"]} if node is not None else {}
+        return res
+    pieces = []
+    for r in parts:
+        p = _frame_one_ex(r, after_seq=_seq_for_rect(screens, r, after_seq), wait_ms=wait_ms)
+        node = _node_for_rect(screens, r)
+        p["seqs"] = {node: p["seq"]} if node is not None else {}
+        pieces.append(p)
+    return _stitch_pieces(pieces, crop)
+
+
+def current_seqs() -> dict[int, int]:
+    """Açık PipeWire yayın düğümlerinin son kare sıra numaraları."""
+    try:
+        reply = send("SEQ", timeout=2.0)
+    except OSError:
+        return {}
+    if not reply.startswith("OK "):
+        return {}
+    try:
+        raw = json.loads(reply[3:]).get("seqs") or {}
+        return {int(k): int(v) for k, v in raw.items()}
+    except (ValueError, TypeError, AttributeError):
+        return {}
 
 
 def _screens() -> list:
@@ -1100,11 +1415,14 @@ def _screens() -> list:
         return []
 
 
-def _frame_one(crop=None):
-    """Tek FRAME isteği: tek ekranın (ya da kırpmanın) karesi."""
+def _frame_one_ex(crop=None, after_seq: Optional[int] = None, wait_ms: int = 0) -> dict:
+    """Tek FRAME / FRAME_AFTER isteği: kare + kesirli orijin + bağımsız ölçek + seq."""
     # Çağrı başına ayrı dosya: paralel ajanların kareleri birbirinin üstüne yazılmasın.
     path = os.path.join(RUNTIME, f"computer-use-linux-frame-{os.getpid()}-{os.urandom(4).hex()}.raw")
-    line = "FRAME " + json.dumps(path)
+    if after_seq is not None:
+        line = f"FRAME_AFTER {json.dumps(path)} {int(after_seq)} {int(wait_ms)}"
+    else:
+        line = "FRAME " + json.dumps(path)
     if crop is not None:
         line += " " + " ".join(f"{float(v):g}" for v in crop)
     try:
@@ -1114,14 +1432,23 @@ def _frame_one(crop=None):
             raise RuntimeError("giriş servisi kapalı ve kayıtlı izin yok") from None
         ensure(wait=10.0)
         reply = send(line)
+    if after_seq is not None and reply.startswith("ERR ") and "bilinmeyen komut" in reply:
+        return _frame_one_ex(crop=crop, after_seq=None, wait_ms=0)
     if not reply.startswith("OK "):
         raise RuntimeError(reply[4:] if reply.startswith("ERR ") else reply or "yanıt yok")
     f = reply[3:].split()
-    w, h, stride, raw, sx, sy, sw, _sh = f[:8]
+    seq = 0
+    changed = False
+    if len(f) >= 4 and f[-4] == "SEQ" and f[-2] == "CHANGED":
+        seq = int(f[-3])
+        changed = f[-1] == "1"
+        f = f[:-4]
+    w, h, stride, raw, sx, sy, sw, sh = f[:8]
     cx = cy = 0
     full_w = int(w)
+    full_h = int(h)
     if len(f) >= 12:
-        cx, cy, full_w = int(f[8]), int(f[9]), int(f[10])
+        cx, cy, full_w, full_h = int(f[8]), int(f[9]), int(f[10]), int(f[11])
     try:
         with open(path, "rb") as fh:
             data = fh.read()
@@ -1133,11 +1460,27 @@ def _frame_one(crop=None):
     from PIL import Image
     img = Image.frombuffer("RGBA", (int(w), int(h)), data, "raw", raw,
                            int(stride), 1).convert("RGB")
-    scale = full_w / int(sw) if int(sw) else 1.0
-    origin = (int(sx), int(sy))
+    sx_scale = full_w / float(sw) if int(sw) else 1.0
+    sy_scale = full_h / float(sh) if int(sh) else sx_scale
     if cx or cy:
-        origin = (round(int(sx) + cx / scale), round(int(sy) + cy / scale))
-    return img, origin, scale
+        origin: tuple[float, float] = (float(int(sx)) + cx / sx_scale, float(int(sy)) + cy / sy_scale)
+    else:
+        origin = (int(sx), int(sy))
+    return {
+        "img": img,
+        "origin": origin,
+        "scale": sx_scale,
+        "scale_x": sx_scale,
+        "scale_y": sy_scale,
+        "seq": seq,
+        "changed": changed,
+    }
+
+
+def _frame_one(crop=None, after_seq: Optional[int] = None, wait_ms: int = 0):
+    """Tek FRAME isteği: tek ekranın (ya da kırpmanın) karesi."""
+    r = _frame_one_ex(crop=crop, after_seq=after_seq, wait_ms=wait_ms)
+    return r["img"], r["origin"], r["scale"]
 
 
 def _keyable(ch: str) -> bool:

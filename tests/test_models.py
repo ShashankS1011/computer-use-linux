@@ -4,7 +4,20 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core"))
-from computer_use_linux.models import Action, Capability, CommandResult, Element, Role, Screenshot, Window
+from computer_use_linux.models import (
+    Action,
+    Capability,
+    CommandResult,
+    CoordinateError,
+    Element,
+    OutOfShotBounds,
+    PointOutOfBounds,
+    Role,
+    Screenshot,
+    StaleShot,
+    Window,
+    layout_fingerprint,
+)
 
 
 class TestModels(unittest.TestCase):
@@ -26,6 +39,25 @@ class TestModels(unittest.TestCase):
         self.assertEqual(w.to_dict(), {"ref": "win:{1}", "title": "Term", "app": "konsole", "pid": 42})
         s = Screenshot(path="/tmp/x.png", width=200, height=100, scale=2.0, origin=(100, 50))
         self.assertEqual(s.to_screen(100, 50), (150, 75))
+        self.assertEqual(s.to_screen_float(100, 50), (150.0, 75.0))
+        self.assertEqual(s.to_image(150.0, 75.0), (100.0, 50.0))
+        self.assertEqual(s.eff_scale_x, 2.0)
+        self.assertEqual(s.eff_scale_y, 2.0)
+        self.assertIsNone(s.scale_x)
+        self.assertIsNone(s.scale_y)
+        self.assertEqual(s.shot_id, "")
+        self.assertEqual(s.layout_hash, "")
+        self.assertEqual(s.screen_rects, [])
+        self.assertEqual(s.target_window, "")
+        self.assertEqual(s.frame_seq, 0)
+        self.assertEqual(s.frame_hash, "")
+        self.assertEqual(s.overlay_mode, "none")
+        self.assertEqual(s.overlay_map, {})
+        # pozisyonel geriye uyumluluk
+        sp = Screenshot("/tmp/p.png", 640, 480, ":0", 1.0, "pipewire", 1.5, (10.0, 20.0), "DP-1")
+        self.assertEqual(sp.screen, "DP-1")
+        self.assertEqual(sp.eff_scale_x, 1.5)
+        self.assertEqual(sp.to_dict()["overlay_mode"], "none")
         cr = CommandResult(output="ok", exit_code=0, session="cul_1")
         self.assertEqual(cr.to_dict()["session"], "cul_1")
         self.assertEqual(Action.CLICK.value, "click")
@@ -41,6 +73,22 @@ class TestModels(unittest.TestCase):
         for bx, by in ((float("nan"), 10), (10, float("inf")), (float("-inf"), 0)):
             with self.assertRaises(ValueError):
                 valid.to_screen(bx, by)
+
+    def test_coordinate_errors_and_fingerprint(self):
+        for cls, code in (
+            (CoordinateError, "COORDINATE_ERROR"),
+            (StaleShot, "STALE_SHOT"),
+            (OutOfShotBounds, "OUT_OF_SHOT_BOUNDS"),
+            (PointOutOfBounds, "OUT_OF_BOUNDS"),
+        ):
+            err = cls("boom", x=1, y=2)
+            self.assertIsInstance(err, RuntimeError)
+            self.assertIsInstance(err, CoordinateError)
+            self.assertEqual(err.code, code)
+            self.assertEqual(err.details, {"x": 1, "y": 2})
+            self.assertEqual(err.to_dict(), {"code": code, "message": "boom", "x": 1, "y": 2})
+        self.assertEqual(layout_fingerprint([]), "")
+        self.assertEqual(len(layout_fingerprint([{"name": "DP-1", "x": 0, "y": 0, "w": 1920, "h": 1080}])), 12)
 
 
 if __name__ == "__main__":

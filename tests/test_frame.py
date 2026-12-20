@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory() as tmp:
             mock.patch.object(pi, "send", lambda line: d.handle(line)):
         img, origin, scale = pi.frame_image(crop=(100.5, 0, 0.5, 1))
     check("kırpılmış kare: piksel + orijin + ölçek",
-          img.size == (1, 2) and img.getpixel((0, 0)) == (0, 255, 0) and origin == (100, 0)
+          img.size == (1, 2) and img.getpixel((0, 0)) == (0, 255, 0) and origin == (100.5, 0.0)
           and scale == 2.0, f"{img.size} {img.getpixel((0, 0))} {origin} {scale}")
     try:
         pi.crop_raw(bytes(frame), W, H, STRIDE, (500, 500, 10, 10), FakePortal.streams[0])
@@ -225,6 +225,225 @@ with tempfile.TemporaryDirectory() as tmp, \
     except RuntimeError:
         check("servis çökerse ensure hemen hata verir (30 sn beklemez)", _t.monotonic() - t0 < 2,
               f"{_t.monotonic() - t0:.1f}s")
+
+# ---------------------------------------------- SEQ, FRAME_AFTER ve Grabber teardown
+import threading  # noqa: E402
+import types  # noqa: E402
+
+
+class _SeqGrab:
+    def __init__(self, seq=3, changed=True):
+        self.seq = seq
+        self.changed = changed
+
+    def current_seq(self, node):
+        return self.seq if node == 1 else 0
+
+    def frame(self, path, crop=None, stream=None):
+        return FakeGrab().frame(path, crop=crop, stream=stream)
+
+    def frame_after(self, path, after_seq=0, wait_ms=0, crop=None, stream=None):
+        res = FakeGrab().frame(path, crop=crop, stream=stream)
+        return res, self.seq, self.changed
+
+    def stop(self):
+        pass
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    d = pi.Daemon.__new__(pi.Daemon)
+    d.p, d.last, d.grab = FakePortal(), (0.0, 0.0), _SeqGrab(seq=7, changed=True)
+    seq_reply = d.handle("SEQ")
+    check("SEQ komutu düğüm→sıra haritası döndürür",
+          seq_reply.startswith("OK ") and json.loads(seq_reply[3:])["seqs"] == {"1": 7}, seq_reply)
+    with mock.patch.object(pi, "send", lambda line, timeout=2.0: d.handle(line)):
+        check("current_seqs() int anahtarlı sözlük döner", pi.current_seqs() == {1: 7}, str(pi.current_seqs()))
+
+    raw = os.path.join(tmp, "fa.raw")
+    reply_uncrop = d.handle(f"FRAME_AFTER {json.dumps(raw)} 6 50")
+    check("FRAME_AFTER kırpmasız yanıt biçimi",
+          reply_uncrop == f"OK {W} {H} {STRIDE} BGRA 100 0 2 1 SEQ 7 CHANGED 1", reply_uncrop)
+    reply_crop = d.handle(f"FRAME_AFTER {json.dumps(raw)} 6 50 100.5 0 0.5 1")
+    check("FRAME_AFTER kırpmalı yanıt biçimi",
+          reply_crop == "OK 1 2 4 BGRA 100 0 2 1 1 0 4 2 SEQ 7 CHANGED 1", reply_crop)
+
+    with mock.patch.object(pi, "RUNTIME", tmp), \
+            mock.patch.object(pi, "send", lambda line: d.handle(line)):
+        ex = pi.frame_image_ex(after_seq=6, wait_ms=50)
+        check("frame_image_ex taze kare (12 token kırpmasız ayrımı doğru)",
+              ex["img"].size == (W, H) and ex["origin"] == (100, 0)
+              and ex["scale_x"] == 2.0 and ex["scale_y"] == 2.0
+              and ex["seq"] == 7 and ex["changed"] is True, str(ex))
+        exc = pi.frame_image_ex(crop=(100.5, 0, 0.5, 1), after_seq=6, wait_ms=50)
+        check("frame_image_ex kırpmalı kesirli orijin",
+              exc["img"].size == (1, 2) and exc["origin"] == (100.5, 0.0)
+              and exc["seq"] == 7 and exc["changed"] is True, str(exc))
+
+    # durağan zaman aşımı → changed=False (hata değil)
+    d.grab = _SeqGrab(seq=7, changed=False)
+    with mock.patch.object(pi, "RUNTIME", tmp), \
+            mock.patch.object(pi, "send", lambda line: d.handle(line)):
+        ex_st = pi.frame_image_ex(after_seq=7, wait_ms=10)
+        check("frame_image_ex durağan zaman aşımı changed=False döner",
+              ex_st["img"].size == (W, H) and ex_st["seq"] == 7 and ex_st["changed"] is False, str(ex_st))
+
+    # eski daemon FRAME_AFTER bilmez → FRAME'e şeffaf dönüş
+    def _old_daemon(line):
+        if line.startswith("FRAME_AFTER "):
+            return "ERR bilinmeyen komut: FRAME_AFTER"
+        return d.handle(line)
+
+    with mock.patch.object(pi, "RUNTIME", tmp), \
+            mock.patch.object(pi, "send", _old_daemon):
+        ex_fb = pi.frame_image_ex(after_seq=1, wait_ms=20)
+        check("eski daemon FRAME_AFTER fallback → FRAME",
+              ex_fb["img"].size == (W, H) and ex_fb["origin"] == (100, 0)
+              and ex_fb["seq"] == 0 and ex_fb["changed"] is False, str(ex_fb))
+
+    # MutterSession için SEQ boş sözlük döner
+    dm = pi.Daemon.__new__(pi.Daemon)
+    mp = object.__new__(pi.MutterSession)
+    mp.streams = [{"node": "DP-1", "x": 0, "y": 0, "w": 1920, "h": 1080}]
+    dm.p, dm.last, dm.grab = mp, (0.0, 0.0), _SeqGrab(seq=9)
+    mseq = dm.handle("SEQ")
+    check("MutterSession SEQ boş seqs döner", json.loads(mseq[3:])["seqs"] == {}, mseq)
+
+    # Grabber: boş (imleç-only) buffer atlanır, yeni kare + teardown kilitlenmez
+    g = pi.Grabber(FakePortal())
+
+    class _FakeBuf:
+        def __init__(self, size, pts=1234):
+            self._size = size
+            self.pts = pts
+
+        def get_size(self):
+            return self._size
+
+    class _FakeSample:
+        def __init__(self, size, pts=1234):
+            self._buf = _FakeBuf(size, pts)
+
+        def get_buffer(self):
+            return self._buf
+
+    class _FakeSink:
+        def __init__(self, sample):
+            self._sample = sample
+
+        def emit(self, _sig):
+            return self._sample
+
+        def get_property(self, _name):
+            return None
+
+    class _FakeBus:
+        def pop_filtered(self, _mask):
+            return None
+
+    lock_free_in_set_state = []
+
+    class _FakePipe:
+        def get_bus(self):
+            return _FakeBus()
+
+        def set_state(self, _state):
+            # _cond tutuluyorsa acquire(False) başarısız olur!
+            got_lock = g._cond.acquire(blocking=False)
+            lock_free_in_set_state.append(got_lock)
+            if got_lock:
+                g._cond.release()
+            return 1
+
+    g._on_new_sample(_FakeSink(_FakeSample(0)), 1)
+    check("Grabber boş buffer (imleç-only) atlar", g.current_seq(1) == 0)
+    g._on_new_sample(_FakeSink(_FakeSample(16, pts=55)), 1)
+    check("Grabber geçerli kare sıra numarasını artırır", g.current_seq(1) == 1)
+
+    saved_calls = []
+    g._save = lambda sample, path, crop=None, stream=None: (saved_calls.append(sample), (W, H, STRIDE, "BGRA"))[1]
+    g.pipes[1] = (_FakePipe(), _FakeSink(None))
+
+    # taze kare wait_ms=0 ile hemen döner
+    res_fresh = g.frame_after(os.path.join(tmp, "g1.raw"), after_seq=0, wait_ms=0, stream=FakePortal.streams[0])
+    check("Grabber frame_after taze kareyi döner", res_fresh[1] == 1 and res_fresh[2] is True, str(res_fresh))
+
+    # durağan zaman aşımı hata fırlatmaz, changed=False döner
+    res_timeout = g.frame_after(os.path.join(tmp, "g2.raw"), after_seq=1, wait_ms=20, stream=FakePortal.streams[0])
+    check("Grabber frame_after durağan timeout changed=False", res_timeout[1] == 1 and res_timeout[2] is False, str(res_timeout))
+
+    # teardown bekleyen thread'i anında uyandırır ve set_state sırasında _cond tutulmaz
+    wait_done = {}
+
+    def _waiter():
+        import time as _t
+        t0 = _t.monotonic()
+        try:
+            r = g.frame_after(os.path.join(tmp, "g3.raw"), after_seq=1, wait_ms=5000, stream=FakePortal.streams[0])
+            wait_done["res"] = r
+        except Exception as e:
+            wait_done["err"] = e
+        wait_done["dt"] = _t.monotonic() - t0
+
+    th = threading.Thread(target=_waiter)
+    th.start()
+    import time as _t
+    _t.sleep(0.05)
+    g.stop(1)
+    th.join(timeout=2.0)
+    check("Grabber teardown bekleyeni kilitlenmeden uyandırır",
+          not th.is_alive() and wait_done.get("dt", 99) < 1.0 and lock_free_in_set_state == [True],
+          f"alive={th.is_alive()} dt={wait_done.get('dt')} lock_free={lock_free_in_set_state}")
+
+    # Grabber._start clears stale _latest[node] across pipe restart
+    import types as _types
+    g2 = pi.Grabber(FakePortal())
+    g2._latest[1] = (1, 99, 1000, 1.0, object())
+    fake_sink_restart = _FakeSink(None)
+    fake_sink_restart.connect = lambda *_a: None
+    fake_pipe_restart = _FakePipe()
+    fake_pipe_restart.get_by_name = lambda _n: fake_sink_restart
+    fake_gst = _types.SimpleNamespace(
+        init=lambda _a: None,
+        parse_launch=lambda _s: fake_pipe_restart,
+        State=_types.SimpleNamespace(PLAYING=4, NULL=1),
+        StateChangeReturn=_types.SimpleNamespace(FAILURE=0),
+        CLOCK_TIME_NONE=-1,
+    )
+    fake_gi = _types.SimpleNamespace(require_version=lambda *_a: None)
+    fake_gi_repo = _types.SimpleNamespace(Gst=fake_gst, GLib=_types.SimpleNamespace(timeout_add_seconds=lambda *_a: 1))
+    g2.p.sc = _types.SimpleNamespace(OpenPipeWireRemote=lambda *_a: _types.SimpleNamespace(take=lambda: 7))
+    g2.p.dbus = _types.SimpleNamespace(ObjectPath=lambda p: p)
+    g2.p.session = "/s"
+    with mock.patch.dict(sys.modules, {"gi": fake_gi, "gi.repository": fake_gi_repo}):
+        g2._start(1)
+    check("Grabber._start yeniden başlatmada eski _latest[node] kaydını temizler", 1 not in g2._latest)
+
+    # frame_image_ex accepts per-node after_seq dict and returns seqs map
+    sent_fa = []
+    ms_screens = [
+        {"node": 10, "x": 0, "y": 0, "w": 2, "h": 1},
+        {"node": 11, "x": 2, "y": 0, "w": 3, "h": 2},
+    ]
+
+    def _multi_send(line):
+        if line == "STATUS":
+            return "OK " + json.dumps({"screens": ms_screens})
+        sent_fa.append(line)
+        parts = line.split()
+        raw_path = json.loads(parts[1])
+        node_seq = 501 if parts[4] == "0" else 21
+        w, h = (2, 1) if parts[4] == "0" else (3, 2)
+        with open(raw_path, "wb") as f:
+            f.write(bytes([0, 0, 255, 0]) * (w * h))
+        return f"OK {w} {h} {w * 4} BGRA {parts[4]} 0 {w} {h} 0 0 {w} {h} SEQ {node_seq} CHANGED 1"
+
+    with mock.patch.object(pi, "RUNTIME", tmp), mock.patch.object(pi, "send", _multi_send):
+        ex_dict = pi.frame_image_ex(after_seq={10: 500, 11: 20}, wait_ms=50)
+    check("frame_image_ex düğüm başına after_seq sözlüğünü gönderir ve seqs döner",
+          any(" 500 50 " in ln for ln in sent_fa)
+          and any(" 20 50 " in ln for ln in sent_fa)
+          and ex_dict.get("seqs") == {10: 501, 11: 21},
+          f"sent={sent_fa} seqs={ex_dict.get('seqs')}")
 
 ok = sum(1 for _, o in results if o)
 print(f"KARE: {ok} geçti, {len(results) - ok} başarısız")

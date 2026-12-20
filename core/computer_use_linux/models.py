@@ -5,11 +5,56 @@ Backend'ler bunu doldurur, adaptörler bunu sunar.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import time
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 from typing import Any, Optional
+
+
+class CoordinateError(RuntimeError):
+    """Koordinat doğrulama/dönüşüm hatası (kodlu)."""
+    code = "COORDINATE_ERROR"
+
+    def __init__(self, message: str, **details: Any) -> None:
+        super().__init__(message)
+        self.details = details
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"code": self.code, "message": str(self), **self.details}
+
+
+class StaleShot(CoordinateError):
+    code = "STALE_SHOT"
+
+
+class OutOfShotBounds(CoordinateError):
+    code = "OUT_OF_SHOT_BOUNDS"
+
+
+class PointOutOfBounds(CoordinateError):
+    code = "OUT_OF_BOUNDS"
+
+
+def layout_fingerprint(screens: list[dict[str, Any]]) -> str:
+    """Ekran yerleşiminin kararlı 12 haneli SHA-1 parmak izi (boşsa '')."""
+    if not screens:
+        return ""
+    norm = sorted(
+        (
+            str(s.get("name", "")),
+            int(s["x"]),
+            int(s["y"]),
+            int(s["w"]),
+            int(s["h"]),
+            round(float(s.get("scale", 1.0)), 4),
+        )
+        for s in screens
+    )
+    payload = json.dumps(norm, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha1(payload).hexdigest()[:12]
 
 
 class Role(str, Enum):
@@ -187,17 +232,83 @@ class Screenshot:
     backend: str = ""
     # Görüntü pikseli → ekran koordinatı: ekran = origin + görüntü / scale
     scale: float = 1.0
-    origin: tuple[int, int] = (0, 0)
+    origin: tuple[float, float] = (0.0, 0.0)
     # Görüntünün kapsadığı ekran (çıkış) adı; tüm masaüstü ya da bilinmiyorsa ""
     screen: str = ""
+    scale_x: Optional[float] = None
+    scale_y: Optional[float] = None
+    shot_id: str = ""
+    layout_hash: str = ""
+    screen_rects: list[dict[str, Any]] = field(default_factory=list)
+    target_window: str = ""
+    frame_seq: int = 0
+    frame_hash: str = ""
+    overlay_mode: str = "none"
+    overlay_map: dict[str, dict[str, Any]] = field(default_factory=dict)
 
-    def to_screen(self, x: float, y: float) -> tuple[int, int]:
-        if isinstance(self.scale, bool) or not math.isfinite(self.scale) or self.scale <= 0:
-            raise ValueError(f"geçersiz ekran görüntüsü ölçeği: {self.scale!r}")
-        if not (math.isfinite(x) and math.isfinite(y)):
-            raise ValueError(f"geçersiz koordinatlar: ({x!r}, {y!r})")
-        return (round(self.origin[0] + x / self.scale),
-                round(self.origin[1] + y / self.scale))
+    @staticmethod
+    def _validate_scale(val: float, name: str) -> float:
+        if isinstance(val, bool):
+            raise ValueError(f"geçersiz ölçek ({name}): {val!r}")
+        s = float(val)
+        if not math.isfinite(s) or s <= 0.0:
+            raise ValueError(f"geçersiz ölçek ({name}): {val!r}")
+        return s
+
+    @property
+    def eff_scale_x(self) -> float:
+        return self._validate_scale(self.scale if self.scale_x is None else self.scale_x, "scale_x")
+
+    @property
+    def eff_scale_y(self) -> float:
+        return self._validate_scale(self.scale if self.scale_y is None else self.scale_y, "scale_y")
+
+    def to_screen_float(self, x: float, y: float, strict_bounds: bool = False) -> tuple[float, float]:
+        xf, yf = float(x), float(y)
+        if not (math.isfinite(xf) and math.isfinite(yf)):
+            raise ValueError(f"sonlu olmayan görüntü koordinatı: ({x!r}, {y!r})")
+        sx = self.eff_scale_x
+        sy = self.eff_scale_y
+        if strict_bounds:
+            if self.width <= 0 or self.height <= 0:
+                raise OutOfShotBounds(
+                    f"geçersiz ekran görüntüsü boyutu ({self.width}x{self.height})",
+                    width=self.width, height=self.height,
+                )
+            if xf < 0.0 or xf > self.width or yf < 0.0 or yf > self.height:
+                raise OutOfShotBounds(
+                    f"({xf:g}, {yf:g}) görüntü sınırları dışında ({self.width}x{self.height})",
+                    x=xf, y=yf, width=self.width, height=self.height,
+                )
+            if xf == self.width:
+                xf = float(self.width - 1)
+            if yf == self.height:
+                yf = float(self.height - 1)
+        return (float(self.origin[0]) + xf / sx, float(self.origin[1]) + yf / sy)
+
+    def to_screen(self, x: float, y: float, strict_bounds: bool = False) -> tuple[int, int]:
+        gx, gy = self.to_screen_float(x, y, strict_bounds=strict_bounds)
+        ix, iy = round(gx), round(gy)
+        if strict_bounds:
+            ox, oy = float(self.origin[0]), float(self.origin[1])
+            min_x = math.floor(ox)
+            max_x = math.ceil(ox + self.width / self.eff_scale_x) - 1
+            min_y = math.floor(oy)
+            max_y = math.ceil(oy + self.height / self.eff_scale_y) - 1
+            if max_x >= min_x:
+                ix = max(min_x, min(max_x, ix))
+            if max_y >= min_y:
+                iy = max(min_y, min(max_y, iy))
+        return (ix, iy)
+
+    def to_image(self, sx: float, sy: float) -> tuple[float, float]:
+        sxf, syf = float(sx), float(sy)
+        if not (math.isfinite(sxf) and math.isfinite(syf)):
+            raise ValueError(f"sonlu olmayan ekran koordinatı: ({sx!r}, {sy!r})")
+        return (
+            (sxf - float(self.origin[0])) * self.eff_scale_x,
+            (syf - float(self.origin[1])) * self.eff_scale_y,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

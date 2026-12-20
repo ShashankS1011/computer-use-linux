@@ -24,10 +24,15 @@ for (const w of workspace.windowList()) {
     if (!w.normalWindow && !w.dialog) continue;
     if (w.skipTaskbar && !w.dialog) continue;
     const g = w.frameGeometry;
+    const cg = w.clientGeometry || g;
+    const bg = w.bufferGeometry || g;
     out.push({
         id: String(w.internalId), title: w.caption, app: w.resourceClass,
         pid: w.pid, x: Math.round(g.x), y: Math.round(g.y),
         w: Math.round(g.width), h: Math.round(g.height),
+        client_bounds: [Math.round(cg.x), Math.round(cg.y), Math.round(cg.width), Math.round(cg.height)],
+        buffer_bounds: [Math.round(bg.x), Math.round(bg.y), Math.round(bg.width), Math.round(bg.height)],
+        dpr: w.output ? (w.output.devicePixelRatio || 1) : 1,
         active: w === active, minimized: w.minimized,
         output: w.output ? w.output.name : "", dialog: w.dialog,
     });
@@ -57,7 +62,8 @@ const out = [];
 for (const o of workspace.screens) {
     const g = o.geometry;
     out.push({name: o.name, x: Math.round(g.x), y: Math.round(g.y),
-              w: Math.round(g.width), h: Math.round(g.height)});
+              w: Math.round(g.width), h: Math.round(g.height),
+              scale: o.devicePixelRatio || 1});
 }
 callDBus("%(service)s", "/", "org.computeruselinux.Reply", "reply", JSON.stringify(out));
 """

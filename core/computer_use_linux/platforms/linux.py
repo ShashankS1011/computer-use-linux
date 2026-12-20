@@ -305,10 +305,15 @@ class LinuxDesktop(Desktop):
             except Exception:
                 self.forget_kinds()
                 raise
-            out = [WinInfo(id=w["id"], title=w["title"], app=w["app"], pid=w["pid"],
-                           x=w["x"], y=w["y"], w=w["w"], h=w["h"],
-                           active=bool(w["active"]), minimized=bool(w.get("minimized")))
-                   for w in ws]
+            out = []
+            for w in ws:
+                wi = WinInfo(id=w["id"], title=w["title"], app=w["app"], pid=w["pid"],
+                             x=w["x"], y=w["y"], w=w["w"], h=w["h"],
+                             active=bool(w["active"]), minimized=bool(w.get("minimized")))
+                for key in ("client_bounds", "buffer_bounds", "dpr"):
+                    if key in w and w[key] is not None:
+                        setattr(wi, key, w[key])
+                out.append(wi)
         elif kind == "x11":
             out = self._x().windows()
         elif kind:
@@ -461,22 +466,22 @@ class LinuxDesktop(Desktop):
         m = self._mouse()
         if m == "portal":
             # daemon tek çağrıda taşır+tıklar: olaylar arası zamanlama orada ayarlı
-            self._portal(f"CLICK {int(x)} {int(y)} {button} {int(count)}")
+            self._portal(f"CLICK {float(x):.2f} {float(y):.2f} {button} {int(count)}")
         elif m in ("x11", "sway"):
             super().click(x, y, button, count)
         else:
             from .. import input as inp
             btn = {"left": 1, "middle": 2, "right": 3}[button]
             for _ in range(max(1, min(int(count), 3))):
-                if not inp.click_at(int(x), int(y), btn):
+                if not inp.click_at(round(x), round(y), btn):
                     raise RuntimeError("tıklanamadı (ydotool/xdotool hata verdi)")
 
     def click_and_return(self, x: float, y: float, button: str = "left", count: int = 1,
                          back: Optional[tuple[int, int]] = None) -> None:
         if back is not None and self._mouse() == "portal":
             # tık + imleci geri koyma tek komut (eski servis bx by'yi yok sayar)
-            self._portal(f"CLICK {int(x)} {int(y)} {button} {int(count)} "
-                         f"{int(back[0])} {int(back[1])}")
+            self._portal(f"CLICK {float(x):.2f} {float(y):.2f} {button} {int(count)} "
+                         f"{float(back[0]):.2f} {float(back[1]):.2f}")
             return
         super().click_and_return(x, y, button, count, back)
 
@@ -623,6 +628,46 @@ class LinuxDesktop(Desktop):
             return portal_input.frame_image(crop)
         except Exception:
             return None   # çoklu ekran, GStreamer eksik, servis yok: eski yol çalışır
+
+    def screenshot_image_ex(self, crop=None, after_seq: int = 0, wait_ms: int = 0) -> Optional[dict]:
+        """FRAME_AFTER üzerinden kare + sıra/ölçek meta verisi; kullanılamazsa None."""
+        if os.environ.get("CUL_SHOT_STREAM", "1") == "0":
+            return None
+        from .. import portal_input
+        if not os.path.exists(portal_input.SOCK) and self._input_kind() != "portal":
+            return None
+        try:
+            return portal_input.frame_image_ex(crop=crop, after_seq=after_seq, wait_ms=wait_ms)
+        except Exception:
+            return None
+
+    def frame_seqs(self) -> dict[int, int]:
+        """Açık ekran yayınlarının düğüm başına son kare sıra numaraları."""
+        if os.environ.get("CUL_SHOT_STREAM", "1") == "0":
+            return {}
+        from .. import portal_input
+        try:
+            return portal_input.current_seqs()
+        except Exception:
+            return {}
+
+    def frame_seq(self, crop=None) -> int:
+        """Belirtilen kırpmaya (yoksa en düşük açık yayına) ait kare sıra numarası."""
+        seqs = self.frame_seqs()
+        if not seqs:
+            return 0
+        if crop is not None:
+            try:
+                from .. import portal_input
+                screens = portal_input._screens()
+                if screens:
+                    best = portal_input.pick_stream(screens, crop)
+                    node = int(best["node"])
+                    if node in seqs:
+                        return seqs[node]
+            except Exception:
+                pass
+        return min(seqs.values(), default=0)
 
     def screenshot(self, path: str) -> Screenshot:
         path = os.path.abspath(path)
