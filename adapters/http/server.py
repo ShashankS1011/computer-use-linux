@@ -100,28 +100,28 @@ def get_nr():
 def _finite_float(val, name: str) -> float:
     """Reject bool and non-finite (NaN/Inf) floats with HTTP 400."""
     if isinstance(val, bool):
-        raise BadRequest(f"{name} sayı olmalı (bool değil)")
+        raise BadRequest(f"{name} must be a number (not bool)")
     try:
         out = float(val)
     except (TypeError, ValueError) as exc:
-        raise BadRequest(f"{name} geçersiz sayı: {val!r}") from exc
+        raise BadRequest(f"{name} invalid number: {val!r}") from exc
     if not math.isfinite(out):
-        raise BadRequest(f"{name} sonlu bir sayı olmalı")
+        raise BadRequest(f"{name} must be a finite number")
     return out
 
 
 def _strict_int(val, name: str) -> int:
     """Reject bool and non-integer/non-finite inputs with HTTP 400."""
     if isinstance(val, bool):
-        raise BadRequest(f"{name} tam sayı olmalı (bool değil)")
+        raise BadRequest(f"{name} must be an integer (not bool)")
     if isinstance(val, int):
         return val
     if isinstance(val, str):
         try:
             return int(val)
         except ValueError as exc:
-            raise BadRequest(f"{name} geçersiz tam sayı: {val!r}") from exc
-    raise BadRequest(f"{name} tam sayı olmalı")
+            raise BadRequest(f"{name} invalid integer: {val!r}") from exc
+    raise BadRequest(f"{name} must be an integer")
 
 
 def _host_name(host: str) -> str:
@@ -134,7 +134,7 @@ def _host_name(host: str) -> str:
 def _need(body: dict, key: str):
     """Zorunlu alan; yoksa 400 (çekirdekten gelen KeyError ile karışmasın)."""
     if key not in body:
-        raise BadRequest(f"eksik alan: {key}")
+        raise BadRequest(f"missing field: {key}")
     return body[key]
 
 
@@ -159,12 +159,12 @@ def dispatch(method: str, body: dict):
 def _batch(body: dict):
     steps = body.get("steps")
     if not isinstance(steps, list) or not steps or not all(isinstance(x, dict) for x in steps):
-        raise BadRequest("batch: 'steps' boş olmayan nesne listesi olmalı")
+        raise BadRequest("batch: 'steps' must be a non-empty list of objects")
     out = []
     for i, st in enumerate(steps):
         m = st.get("method")
         if not isinstance(m, str) or m in ("batch", "launch"):
-            raise BadRequest(f"batch adım {i}: geçersiz 'method'")
+            raise BadRequest(f"batch step {i}: invalid 'method'")
         try:
             out.append({"method": m, "ok": True, "result": _dispatch(m, st)})
         except Exception as e:
@@ -334,17 +334,17 @@ class Handler(BaseHTTPRequestHandler):
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
-            raise BadRequest("Content-Length sayı değil")
+            raise BadRequest("Content-Length is not a number")
         if n > MAX_BODY:
-            raise BadRequest(f"gövde çok büyük ({n} bayt, sınır {MAX_BODY})")
+            raise BadRequest(f"body too large ({n} bytes, limit {MAX_BODY})")
         if n <= 0:
             return {}
         try:
             body = json.loads(self.rfile.read(n))
         except (ValueError, UnicodeDecodeError) as e:
-            raise BadRequest(f"gövde geçerli JSON değil: {e}")
+            raise BadRequest(f"body is not valid JSON: {e}")
         if not isinstance(body, dict):
-            raise BadRequest("gövde bir JSON nesnesi olmalı")
+            raise BadRequest("body must be a JSON object")
         return body
 
     def do_GET(self):
@@ -353,9 +353,9 @@ class Handler(BaseHTTPRequestHandler):
             from computer_use_linux import __version__
             return self._send(200, {"ok": True, "version": __version__})
         if self._browser_blocked():
-            return self._send(403, {"error": "tarayıcıdan erişim kapalı (--allow-origin)"})
+            return self._send(403, {"error": "browser origin not allowed (--allow-origin)"})
         if not self._authed():
-            return self._send(401, {"error": "yetkisiz"})
+            return self._send(401, {"error": "unauthorized"})
         if path == "/caps":
             try:
                 return self._send(200, dispatch("caps", {}))
@@ -365,38 +365,38 @@ class Handler(BaseHTTPRequestHandler):
             with _LOCK:
                 shot = get_nr().last_screenshot()
                 if shot is None or not os.path.exists(shot.path):
-                    return self._send(404, {"error": "önce POST /screenshot"})
+                    return self._send(404, {"error": "call POST /screenshot first"})
                 with open(shot.path, "rb") as f:
                     data = f.read()
             if not data.startswith(b"\x89PNG\r\n\x1a\n"):
                 # kayıt dosyası değiştirilmiş olabilir: PNG olmayan dosyayı asla sunma
-                return self._send(404, {"error": "son ekran görüntüsü PNG değil"})
+                return self._send(404, {"error": "last screenshot is not a PNG"})
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
             return None
-        return self._send(404, {"error": "bulunamadı"})
+        return self._send(404, {"error": "not found"})
 
     def do_POST(self):
         if self._browser_blocked():
-            return self._send(403, {"error": "tarayıcıdan erişim kapalı (--allow-origin)"})
+            return self._send(403, {"error": "browser origin not allowed (--allow-origin)"})
         if not self._authed():
-            return self._send(401, {"error": "yetkisiz"})
+            return self._send(401, {"error": "unauthorized"})
         method = urlparse(self.path).path.rstrip("/").lstrip("/")
         try:
             return self._send(200, dispatch(method, self._body()))
         except BadRequest as e:
             return self._send(400, {"error": str(e)})
         except KeyError as e:
-            return self._send(400, {"error": f"eksik alan: {e.args[0]}"})
+            return self._send(400, {"error": f"missing field: {e.args[0]}"})
         except LookupError as e:
             return self._send(404, {"error": str(e)})
         except ValueError as e:
             return self._send(400, {"error": str(e)})
         except NotImplementedError:
-            return self._send(501, {"error": "bu makinede mevcut değil"})
+            return self._send(501, {"error": "not available on this machine"})
         except Exception as e:
             code = getattr(e, "code", None)
             if code:                         # STALE_REF / AMBIGUOUS_TARGET / TIMEOUT …
