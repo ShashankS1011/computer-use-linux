@@ -17,6 +17,7 @@ HIZ (v0.7)
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import time
@@ -804,11 +805,19 @@ class ComputerUseLinux:
             raise ValueError(f"bilinmeyen fare düğmesi: {button}")
 
     def screen_point(self, x: float, y: float, from_shot: bool) -> tuple[int, int]:
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError(f"geçersiz koordinatlar: ({x!r}, {y!r})")
         if not from_shot:
             return int(round(x)), int(round(y))   # int() eksi değerde sıfıra doğru keserdi
         shot = self.last_screenshot()
         if shot is None:
             raise RuntimeError("kayıtlı ekran görüntüsü yok — önce screenshot alın")
+        if shot.width > 0 and shot.height > 0:
+            if not (0 <= x <= shot.width and 0 <= y <= shot.height):
+                raise ValueError(
+                    f"görüntü koordinatları sınır dışında: ({x}, {y}) "
+                    f"(beklenen aralık: 0..{shot.width}, 0..{shot.height})"
+                )
         return shot.to_screen(x, y)
 
     def move(self, x: float, y: float, from_shot: bool = False) -> bool:

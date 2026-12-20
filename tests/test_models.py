@@ -31,6 +31,17 @@ class TestModels(unittest.TestCase):
         self.assertEqual(Action.CLICK.value, "click")
         self.assertTrue(Capability(name="x11", available=True).available)
 
+    def test_screenshot_to_screen_rejects_invalid_scale_and_nonfinite_coords(self):
+        for bad_scale in (0, 0.0, -1.5, float("nan"), float("inf"), float("-inf"), False, True):
+            s = Screenshot(path="/tmp/x.png", width=200, height=100, scale=bad_scale)
+            with self.assertRaises(ValueError):
+                s.to_screen(10, 20)
+
+        valid = Screenshot(path="/tmp/x.png", width=200, height=100, scale=1.0)
+        for bx, by in ((float("nan"), 10), (10, float("inf")), (float("-inf"), 0)):
+            with self.assertRaises(ValueError):
+                valid.to_screen(bx, by)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -147,6 +147,38 @@ class TestScreenshotAndCursorHide(unittest.TestCase):
         self.assertEqual(restored, [b"\xe2\x82\xac"])
         self.assertEqual(cleared, [])
 
+    def test_screen_point_validates_bounds_and_finite_coords(self):
+        cul = ComputerUseLinux.__new__(ComputerUseLinux)
+        shot = Screenshot(path="/tmp/shot.png", width=800, height=600, scale=2.0, origin=(100, 50))
+        cul.last_screenshot = lambda: shot
+
+        # Valid boundary and interior coordinates
+        self.assertEqual(cul.screen_point(0, 0, from_shot=True), (100, 50))
+        self.assertEqual(cul.screen_point(800, 600, from_shot=True), (500, 350))
+
+        # Out-of-bounds coordinates rejected
+        for ox, oy in ((-1, 10), (10, -0.5), (801, 100), (100, 601)):
+            with self.assertRaises(ValueError):
+                cul.screen_point(ox, oy, from_shot=True)
+
+        # Non-finite coordinates rejected for both from_shot=True and from_shot=False
+        for nx, ny in ((float("nan"), 10), (10, float("inf")), (float("-inf"), 10)):
+            with self.assertRaises(ValueError):
+                cul.screen_point(nx, ny, from_shot=True)
+            with self.assertRaises(ValueError):
+                cul.screen_point(nx, ny, from_shot=False)
+
+        # Synthetic 0x0 screenshot keeps compatibility without bounds rejection
+        zero_shot = Screenshot(path="/tmp/zero.png", width=0, height=0, scale=2.0, origin=(10, 20))
+        cul.last_screenshot = lambda: zero_shot
+        self.assertEqual(cul.screen_point(100, 50, from_shot=True), (60, 45))
+
+        # Invalid scale still raises ValueError via Screenshot.to_screen()
+        bad_scale_shot = Screenshot(path="/tmp/bad.png", width=800, height=600, scale=0.0)
+        cul.last_screenshot = lambda: bad_scale_shot
+        with self.assertRaises(ValueError):
+            cul.screen_point(100, 50, from_shot=True)
+
 
 if __name__ == "__main__":
     unittest.main()

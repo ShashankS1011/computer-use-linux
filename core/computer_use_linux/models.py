@@ -5,6 +5,7 @@ Backend'ler bunu doldurur, adaptörler bunu sunar.
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field, asdict
 from enum import Enum
@@ -191,6 +192,10 @@ class Screenshot:
     screen: str = ""
 
     def to_screen(self, x: float, y: float) -> tuple[int, int]:
+        if isinstance(self.scale, bool) or not math.isfinite(self.scale) or self.scale <= 0:
+            raise ValueError(f"geçersiz ekran görüntüsü ölçeği: {self.scale!r}")
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError(f"geçersiz koordinatlar: ({x!r}, {y!r})")
         return (round(self.origin[0] + x / self.scale),
                 round(self.origin[1] + y / self.scale))
 
