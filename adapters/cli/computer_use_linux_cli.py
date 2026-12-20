@@ -265,15 +265,70 @@ def cmd_find(nr, a) -> None:
 _NUM = re.compile(r"^-?\d+(\.\d+)?$")
 
 
+def _screen_point(nr, x: float, y: float, a):
+    shot_id = getattr(a, "shot_id", None)
+    if shot_id:
+        return nr.screen_point(x, y, True, shot_id=shot_id)
+    return nr.screen_point(x, y, a.from_shot)
+
+
+def _som_legend(overlay_map: dict, limit: int = 40) -> str:
+    parts: list[str] = []
+    items = list(overlay_map.items())
+    for key, entry in items[:limit]:
+        if not isinstance(entry, dict):
+            continue
+        role = entry.get("role", "")
+        name = entry.get("name", "")
+        if not isinstance(role, str):
+            role = ""
+        if not isinstance(name, str):
+            name = ""
+        name = name.replace("\n", " ").strip()
+        if len(name) > 40:
+            name = name[:37] + "..."
+        label = f"[{role}] {name}".strip() if role else name
+        parts.append(f"{key}:{label}" if label else f"{key}")
+    if len(items) > limit:
+        parts.append(f"... (+{len(items) - limit} more)")
+    return "; ".join(parts)
+
+
+def _is_real_desktop(nr) -> bool:
+    try:
+        from computer_use_linux.desktop import ComputerUseLinux
+        return isinstance(nr, ComputerUseLinux)
+    except Exception:
+        return False
+
+
+def _display_coord(val: float):
+    return int(round(val)) if abs(val - round(val)) < 1e-6 else round(val, 2)
+
+
 def cmd_click(nr, a) -> None:
     btn = "right" if a.right else "middle" if a.middle else "left"
     if len(a.target) == 2 and all(_NUM.match(x) for x in a.target):
         # ondalık da kabul (MCP/HTTP ile aynı; ölçekli görüntüden gelen koordinat)
-        x, y = nr.screen_point(float(a.target[0]), float(a.target[1]), a.from_shot)
+        raw_x, raw_y = float(a.target[0]), float(a.target[1])
+        shot_id = getattr(a, "shot_id", None)
+        use_shot = bool(shot_id or a.from_shot)
         kw = {"button": btn, "count": 2 if a.double else 1, "restore_pointer": not a.keep_pointer}
         if getattr(a, "delivery", "focus") != "focus":
             kw["delivery"] = a.delivery
-        nr.click_at(x, y, **kw)
+        if getattr(a, "force", False):
+            kw["force"] = True
+        if _is_real_desktop(nr) and use_shot:
+            kw["from_shot"] = True
+            if shot_id:
+                kw["shot_id"] = shot_id
+            nr.click_at(raw_x, raw_y, **kw)
+            pt = getattr(nr, "_last_action_point_screen", None)
+            x, y = ((_display_coord(float(pt[0])), _display_coord(float(pt[1])))
+                    if pt is not None else (_display_coord(raw_x), _display_coord(raw_y)))
+        else:
+            x, y = _screen_point(nr, raw_x, raw_y, a)
+            nr.click_at(x, y, **kw)
         out = {"ok": True, "x": x, "y": y, "button": btn}
         warn = getattr(nr, "last_point_warning", None)
         if isinstance(warn, str) and warn:
@@ -313,28 +368,65 @@ def cmd_fill(nr, a) -> None:
 
 
 def cmd_move(nr, a) -> None:
-    sx, sy = nr.screen_point(a.x, a.y, a.from_shot)
-    nr.move(sx, sy)
+    shot_id = getattr(a, "shot_id", None)
+    use_shot = bool(shot_id or a.from_shot)
+    if _is_real_desktop(nr) and use_shot:
+        kw = {"from_shot": True}
+        if shot_id:
+            kw["shot_id"] = shot_id
+        if getattr(a, "force", False):
+            kw["force"] = True
+        nr.move(a.x, a.y, **kw)
+        pt = getattr(nr, "_last_action_point_screen", None)
+        sx, sy = ((_display_coord(float(pt[0])), _display_coord(float(pt[1])))
+                  if pt is not None else (_display_coord(a.x), _display_coord(a.y)))
+    else:
+        sx, sy = _screen_point(nr, a.x, a.y, a)
+        if getattr(a, "force", False):
+            nr.move(sx, sy, force=True)
+        else:
+            nr.move(sx, sy)
     _out({"ok": True, "x": sx, "y": sy}, a.json, f"imleç ({sx},{sy})")
 
 
 def cmd_scroll(nr, a) -> None:
-    at = nr.screen_point(a.at[0], a.at[1], a.from_shot) if a.at else None
-    kw = {"at": at}
+    shot_id = getattr(a, "shot_id", None)
+    use_shot = bool(shot_id or a.from_shot)
+    kw = {}
     if getattr(a, "delivery", "focus") != "focus":
         kw["delivery"] = a.delivery
+    if getattr(a, "force", False):
+        kw["force"] = True
+    if a.at and _is_real_desktop(nr) and use_shot:
+        kw["at"] = (a.at[0], a.at[1])
+        kw["from_shot"] = True
+        if shot_id:
+            kw["shot_id"] = shot_id
+    else:
+        kw["at"] = _screen_point(nr, a.at[0], a.at[1], a) if a.at else None
     nr.scroll(a.steps, a.horizontal, **kw)
     _out({"ok": True, "steps": a.steps}, a.json, f"kaydırıldı ({a.steps})")
 
 
 def cmd_drag(nr, a) -> None:
-    x1, y1 = nr.screen_point(a.x1, a.y1, a.from_shot)
-    x2, y2 = nr.screen_point(a.x2, a.y2, a.from_shot)
+    shot_id = getattr(a, "shot_id", None)
+    use_shot = bool(shot_id or a.from_shot)
     btn = a.button or ("right" if a.right else "middle" if a.middle else "left")
     kw = {"button": btn, "steps": a.steps}
     if getattr(a, "delivery", "focus") != "focus":
         kw["delivery"] = a.delivery
-    nr.drag(x1, y1, x2, y2, **kw)
+    if getattr(a, "force", False):
+        kw["force"] = True
+    if _is_real_desktop(nr) and use_shot:
+        kw["from_shot"] = True
+        if shot_id:
+            kw["shot_id"] = shot_id
+        nr.drag(a.x1, a.y1, a.x2, a.y2, **kw)
+        x1, y1, x2, y2 = a.x1, a.y1, a.x2, a.y2
+    else:
+        x1, y1 = _screen_point(nr, a.x1, a.y1, a)
+        x2, y2 = _screen_point(nr, a.x2, a.y2, a)
+        nr.drag(x1, y1, x2, y2, **kw)
     _out({"ok": True}, a.json, f"sürüklendi ({x1},{y1}) → ({x2},{y2})")
 
 
@@ -451,15 +543,29 @@ def cmd_screenshot(nr, a) -> None:
         kw["max_bytes"] = a.max_bytes
     if getattr(a, "save", None):
         kw["save_path"] = a.save
+    overlay = getattr(a, "overlay", "none")
+    if overlay != "none":
+        kw["overlay"] = overlay
     s = nr.screenshot(a.path, **kw)
+    raw_sid = getattr(s, "shot_id", "")
+    shot_id = raw_sid if isinstance(raw_sid, str) else ""
+    raw_omap = getattr(s, "overlay_map", None)
+    overlay_map = raw_omap if isinstance(raw_omap, dict) else {}
     note = ""
-    if s.scale != 1.0 or s.origin != (0, 0):
-        note = (f"\ngörüntü ölçeği {s.scale:.4f}, orijin {s.origin}: görüntüdeki noktaya "
-                f"tıklamak için `computer-use-linux click X Y --from-shot`")
+    if shot_id:
+        note += f"\nshot_id: {shot_id}"
+    if s.scale != 1.0 or s.origin != (0, 0) or shot_id:
+        sid_hint = f" --shot-id {shot_id}" if shot_id else ""
+        note += (f"\ngörüntü ölçeği {s.scale:.4f}, orijin {s.origin}: görüntüdeki noktaya "
+                 f"tıklamak için `computer-use-linux click X Y --from-shot{sid_hint}`")
     if s.screen:
         others = [x.get("name") for x in nr.screens() if x.get("name") != s.screen]
         note += (f"\nekran: {s.screen}"
                  + (f" (diğerleri: {', '.join(others)}; --screen AD | all)" if others else ""))
+    if overlay_map:
+        legend = _som_legend(overlay_map, limit=40)
+        if legend:
+            note += f"\nSoM: {legend}"
     _out(s.to_dict(), a.json, f"ekran görüntüsü: {s.path} ({s.width}x{s.height}){note}")
 
 
@@ -510,7 +616,7 @@ def cmd_cursor(nr, a) -> None:
     if not ok:
         raise RuntimeError(f"imleç kullanılamaz: {msg}")   # çıkış kodu 1 (önceden 0'dı)
     # --click eski sürümlerle uyum için kabul edilir ama etkisizdir (tık halkası kaldırıldı).
-    x, y = nr.screen_point(a.x, a.y, a.from_shot)
+    x, y = _screen_point(nr, a.x, a.y, a)
     nr.cursor_move(x, y, steps=a.steps, duration=a.duration)
     _out({"ok": True, "x": x, "y": y}, a.json, f"imleç ({x},{y}) → taşındı")
 
@@ -742,6 +848,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="do not restore the user's pointer to its previous position")
     c.add_argument("--from-shot", action="store_true",
                    help="X Y are pixels from the last screenshot (auto-translated for scale/crop)")
+    c.add_argument("--shot-id", default=None, help="bind coordinates to this screenshot id")
+    c.add_argument("--force", action="store_true", help="bypass dead-zone rejection")
     c.add_argument("--delivery", choices=["focus", "background"], default="focus")
     _add_after(c)
     c.set_defaults(fn=cmd_click)
@@ -760,12 +868,16 @@ def build_parser() -> argparse.ArgumentParser:
     mv = sub.add_parser("move", help="move pointer")
     mv.add_argument("x", type=float); mv.add_argument("y", type=float)
     mv.add_argument("--from-shot", action="store_true", help="pixels from the last screenshot")
+    mv.add_argument("--shot-id", default=None, help="bind coordinates to this screenshot id")
+    mv.add_argument("--force", action="store_true", help="bypass dead-zone rejection")
     mv.set_defaults(fn=cmd_move)
     scr = sub.add_parser("scroll", help="scroll wheel (+down, -up)")
     scr.add_argument("steps", type=int)
     scr.add_argument("--horizontal", type=int, default=0)
     scr.add_argument("--at", type=float, nargs=2, metavar=("X", "Y"))
     scr.add_argument("--from-shot", action="store_true", help="--at uses pixels from the last screenshot")
+    scr.add_argument("--shot-id", default=None, help="bind coordinates to this screenshot id")
+    scr.add_argument("--force", action="store_true", help="bypass dead-zone rejection")
     scr.add_argument("--delivery", choices=["focus", "background"], default="focus")
     _add_after(scr)
     scr.set_defaults(fn=cmd_scroll)
@@ -777,6 +889,8 @@ def build_parser() -> argparse.ArgumentParser:
     dr.add_argument("--button", choices=("left", "right", "middle"), default=None, help="mouse button")
     dr.add_argument("--steps", type=int, default=12, help="number of intermediate steps (default 12)")
     dr.add_argument("--from-shot", action="store_true", help="coordinates are pixels from the last screenshot")
+    dr.add_argument("--shot-id", default=None, help="bind coordinates to this screenshot id")
+    dr.add_argument("--force", action="store_true", help="bypass dead-zone rejection")
     dr.add_argument("--delivery", choices=["focus", "background"], default="focus")
     _add_after(dr)
     dr.set_defaults(fn=cmd_drag)
@@ -815,6 +929,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--quality", type=int, default=85)
     sc.add_argument("--max-bytes", type=int, default=0)
     sc.add_argument("--save", default=None, help="atomically save to a new file")
+    sc.add_argument("--overlay", choices=["none", "som", "grid"], default="none",
+                    help="draw overlay on screenshot: som (numbered elements) | grid (pixel grid)")
     sc.set_defaults(fn=cmd_screenshot)
     d = sub.add_parser("do", help="run multiple steps in a single call")
     d.add_argument("steps", nargs="+", help="each is a computer-use-linux command: 'click @s…:e4'")
@@ -859,6 +975,7 @@ def build_parser() -> argparse.ArgumentParser:
     cur = sub.add_parser("cursor", help="move visible agent cursor")
     cur.add_argument("x", type=float); cur.add_argument("y", type=float)
     cur.add_argument("--from-shot", action="store_true", help="X Y are pixels from the last screenshot")
+    cur.add_argument("--shot-id", default=None, help="bind coordinates to this screenshot id")
     cur.add_argument("--click", action="store_true", help=argparse.SUPPRESS)   # eski, etkisiz
     cur.add_argument("--button", type=int, default=1)
     cur.add_argument("--steps", type=int, default=24)
@@ -976,6 +1093,12 @@ def _with_after(nr, args) -> None:
         before = nr.windows()
     except Exception:
         before = None
+    last_clean = getattr(nr, "_last_clean_shot", None)
+    before_img = (
+        last_clean[1]
+        if isinstance(last_clean, tuple) and len(last_clean) >= 2
+        else None
+    )
     buf = io.StringIO()
     err = None
     with redirect_stdout(buf):
@@ -984,7 +1107,16 @@ def _with_after(nr, args) -> None:
         except SystemExit as e:
             err = e
     text = buf.getvalue()
-    after = nr.after(before_windows=before) if err is None else None
+    if err is None:
+        if before_img is not None:
+            try:
+                after = nr.after(before_windows=before, before_img=before_img)
+            except TypeError:
+                after = nr.after(before_windows=before)
+        else:
+            after = nr.after(before_windows=before)
+    else:
+        after = None
     if args.json:
         try:
             obj = json.loads(text) if text.strip() else {}
@@ -994,6 +1126,9 @@ def _with_after(nr, args) -> None:
             obj = {"result": obj}
         if after is not None:
             obj["after"] = after
+            info = getattr(nr, "last_after_info", None)
+            if isinstance(info, dict) and "verdict" in info:
+                obj["verdict"] = info["verdict"]
         print(json.dumps(obj, **_jfmt()))
     else:
         sys.stdout.write(text)

@@ -59,7 +59,9 @@ ELİNDEKİ TEK ARAÇ: `computer-use-linux` kabuk komutu. Kullanılabilir alt kom
   computer-use-linux window REF activate      # pencereyi öne getir (yazmadan önce)
   computer-use-linux type "metin"             # odaktaki pencereye yaz
   computer-use-linux key "ctrl+s"             # tuş kombinasyonu
+  computer-use-linux screenshot --overlay som # numaralı öğe etiketleri (--overlay grid: piksel ızgarası)
   computer-use-linux click X Y                # ekran koordinatına gerçek tık (--right, --double)
+  computer-use-linux click X Y --from-shot --shot-id SH  # tıklamayı belirli ekran görüntüsüne bağla
   computer-use-linux scroll N --at X Y        # tekerlek (+aşağı / -yukarı)
   computer-use-linux terms                    # masaüstündeki açık terminaller
   computer-use-linux term-read REF            # terminalin ekranını oku
@@ -70,6 +72,8 @@ KURALLAR:
 - Her eylem bir satır: `computer-use-linux ...`. Bildiğin adımları AYNI turda alt alta yaz;
   sırayla çalışırlar, ilk hatada durulur ve sonuçları birlikte görürsün.
 - Doğrulama için ayrı tur harcama: son eyleme `--after` ekle (ne değiştiğini yazar).
+- `--after` verdict anlamları: `confirmed` (değişim doğrulandı), `suspected_noop` (etki
+  görülmedi; kontrol et/yeniden dene), `unverifiable` (otomatik doğrulanamadı).
 - Ref'ler arayüz değişse de geçerli kalır; STALE_REF/AMBIGUOUS_TARGET gelirse yeni `tree -i`.
 - Görev bitince `DONE: <kısa özet>` yaz.
 """

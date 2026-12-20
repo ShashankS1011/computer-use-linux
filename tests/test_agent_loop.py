@@ -43,6 +43,14 @@ DONE: clicked submit
             self.assertEqual(cm.exception.code, 0)
             self.assertEqual(buf.getvalue().strip(), f"computer-use-linux-agent {__version__}")
 
+    def test_system_prompt_documents_overlay_shot_id_and_verdicts(self):
+        self.assertIn("--overlay som", agent_loop.SYSTEM)
+        self.assertIn("--overlay grid", agent_loop.SYSTEM)
+        self.assertIn("--shot-id", agent_loop.SYSTEM)
+        self.assertIn("confirmed", agent_loop.SYSTEM)
+        self.assertIn("suspected_noop", agent_loop.SYSTEM)
+        self.assertIn("unverifiable", agent_loop.SYSTEM)
+
 
 if __name__ == "__main__":
     unittest.main()

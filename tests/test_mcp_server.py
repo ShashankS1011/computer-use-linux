@@ -279,6 +279,308 @@ class TestMcpServer(unittest.TestCase):
             rec.assert_not_called()
             run_mock.assert_not_called()
 
+    def test_cul_screenshot_som_overlay_legend_and_validation(self):
+        import tempfile
+        mcp_server._last_shot_dedup.update({"key": None, "streak": 0})
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            p = tf.name
+        Path(p).write_bytes(b"pngbytes")
+        try:
+            omap = {
+                "1": {"ref": "@s1:e1", "role": "button", "name": "Save"},
+                "2": {"ref": "@s1:e2", "role": "entry", "name": "Search"},
+            }
+            fake_nr = mock.Mock()
+            fake_nr.screenshot.return_value = mock.Mock(
+                path=p, width=1000, height=600, scale=0.8, scale_x=0.8, scale_y=0.75,
+                origin=(100.5, 0.0), screen="DP-2", shot_id="sh_abc12345",
+                frame_hash="hash_som_1", overlay_mode="som", overlay_map=omap,
+            )
+            with mock.patch.object(mcp_server, "_get_desktop", return_value=fake_nr):
+                with self.assertRaises(mcp_server.ToolError):
+                    mcp_server.cul_screenshot(overlay="invalid")
+
+                res = mcp_server.cul_screenshot(overlay="som")
+                self.assertIsInstance(res, list)
+                self.assertEqual(len(res), 2)
+                self.assertEqual(type(res[0]).__name__, "Image")
+                note = res[1]
+                self.assertIn("sh_abc12345", note)
+                self.assertIn("1:[button] Save; 2:[entry] Search", note)
+                self.assertIn("scale_x=0.8000, scale_y=0.7500", note)
+                self.assertIn("DP-2", note)
+                self.assertEqual(fake_nr.screenshot.call_args.kwargs.get("overlay"), "som")
+
+                mcp_server.cul_screenshot(overlay="none", force_full=True)
+                self.assertNotIn("overlay", fake_nr.screenshot.call_args.kwargs)
+        finally:
+            mcp_server._last_shot_dedup.update({"key": None, "streak": 0})
+            if os.path.exists(p):
+                os.unlink(p)
+
+    def test_cul_screenshot_dedup_streak_force_full_and_overlay_change(self):
+        import tempfile
+        mcp_server._last_shot_dedup.update({"key": None, "streak": 0})
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            p = tf.name
+        Path(p).write_bytes(b"pngbytes")
+        try:
+            counter = {"n": 0}
+
+            def make_shot(_path, **kw):
+                counter["n"] += 1
+                ov = kw.get("overlay", "none")
+                omap = ({"1": {"ref": "@s1:e1", "role": "button", "name": "OK"}}
+                        if ov == "som" else {})
+                return mock.Mock(
+                    path=p, width=800, height=600, scale=1.0, scale_x=1.0, scale_y=1.0,
+                    origin=(0.0, 0.0), screen="DP-1", shot_id=f"sh_{counter['n']}",
+                    frame_hash="same_sha256", overlay_mode=ov, overlay_map=omap,
+                )
+
+            fake_nr = mock.Mock()
+            fake_nr.screenshot.side_effect = make_shot
+            with mock.patch.object(mcp_server, "_get_desktop", return_value=fake_nr):
+                r0 = mcp_server.cul_screenshot()
+                self.assertIsInstance(r0, list)
+                self.assertEqual(type(r0[0]).__name__, "Image")
+
+                r1 = json.loads(mcp_server.cul_screenshot())
+                self.assertTrue(r1["unchanged"])
+                self.assertEqual(r1["streak"], 1)
+                self.assertEqual(r1["shot_id"], "sh_2")
+
+                r2 = json.loads(mcp_server.cul_screenshot())
+                self.assertTrue(r2["unchanged"])
+                self.assertEqual(r2["streak"], 2)
+                self.assertEqual(r2["shot_id"], "sh_3")
+
+                r3 = mcp_server.cul_screenshot()
+                self.assertIsInstance(r3, list)
+                self.assertEqual(type(r3[0]).__name__, "Image")
+                self.assertIn("sh_4", r3[1])
+
+                r4 = json.loads(mcp_server.cul_screenshot())
+                self.assertTrue(r4["unchanged"])
+                self.assertEqual(r4["streak"], 1)
+
+                r5 = mcp_server.cul_screenshot(force_full=True)
+                self.assertIsInstance(r5, list)
+                self.assertEqual(type(r5[0]).__name__, "Image")
+
+                r6 = mcp_server.cul_screenshot(overlay="som")
+                self.assertIsInstance(r6, list)
+                self.assertEqual(type(r6[0]).__name__, "Image")
+                self.assertIn("1:[button] OK", r6[1])
+
+                # Changing overlay_map under same overlay_mode and frame_hash bypasses dedup
+                def make_changed_map(_path, **kw):
+                    return mock.Mock(
+                        path=p, width=800, height=600, scale=1.0, scale_x=1.0, scale_y=1.0,
+                        origin=(0.0, 0.0), screen="DP-1", shot_id="sh_map2",
+                        frame_hash="same_sha256", overlay_mode="som",
+                        overlay_map={"1": {"ref": "@s1:e9", "role": "button", "name": "Cancel"}},
+                    )
+
+                fake_nr.screenshot.side_effect = make_changed_map
+                r7 = mcp_server.cul_screenshot(overlay="som")
+                self.assertIsInstance(r7, list)
+                self.assertEqual(type(r7[0]).__name__, "Image")
+                self.assertIn("Cancel", r7[1])
+        finally:
+            mcp_server._last_shot_dedup.update({"key": None, "streak": 0})
+            if os.path.exists(p):
+                os.unlink(p)
+
+    def test_cul_click_at_shot_id_force_and_capture_after(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            p = tf.name
+        Path(p).write_bytes(b"afterpng")
+        try:
+            fake_nr = mock.Mock()
+            fake_nr.screen_point.return_value = (210, 320)
+            fake_nr.windows.return_value = [_FakeWindow("win:1", focused=True)]
+            fake_nr._last_clean_shot = ("sh_pre", object(), object())
+            fake_nr.after.return_value = "+ [button] Done\n[verdict: confirmed]"
+            fake_nr.last_after_info = {"verdict": "confirmed"}
+            fake_nr.last_point_warning = None
+            fake_nr.screenshot.return_value = mock.Mock(path=p, shot_id="sh_post")
+
+            with mock.patch.object(mcp_server, "_get_desktop", return_value=fake_nr):
+                res = mcp_server.cul_click_at(
+                    105.0, 160.0, from_screenshot=False,
+                    shot_id="sh_pre", force=True, capture_after=True,
+                )
+            fake_nr.screen_point.assert_called_with(105.0, 160.0, True, shot_id="sh_pre")
+            fake_nr.click_at.assert_called_with(210, 320, button="left", count=1, force=True)
+            fake_nr.after.assert_called_with(
+                before_windows=fake_nr.windows.return_value,
+                before_img=fake_nr._last_clean_shot[1],
+            )
+            self.assertIsInstance(res, list)
+            self.assertEqual(type(res[0]).__name__, "Image")
+            payload = json.loads(res[1])
+            self.assertEqual(payload["verdict"], "confirmed")
+            self.assertEqual(payload["after_shot_id"], "sh_post")
+            self.assertIn("Done", payload["after"])
+
+            # Fallback when after() rejects before_img and when after_shot fails
+            fake_nr2 = mock.Mock()
+            fake_nr2.screen_point.return_value = (10, 20)
+            fake_nr2.windows.return_value = []
+            fake_nr2._last_clean_shot = ("sh_pre", object(), object())
+            fake_nr2.last_point_warning = None
+            fake_nr2.last_after_info = {"verdict": "suspected_noop"}
+
+            def legacy_after(before_windows=None):
+                return "no change"
+
+            fake_nr2.after.side_effect = legacy_after
+            fake_nr2.screenshot.side_effect = RuntimeError("portal down")
+            with mock.patch.object(mcp_server, "_get_desktop", return_value=fake_nr2):
+                out2 = json.loads(mcp_server.cul_click_at(10, 20, capture_after=True))
+            fake_nr2.screen_point.assert_called_with(10, 20, True)
+            fake_nr2.click_at.assert_called_with(10, 20, button="left", count=1)
+            self.assertEqual(out2["after"], "no change")
+            self.assertEqual(out2["verdict"], "suspected_noop")
+            self.assertNotIn("after_shot_id", out2)
+        finally:
+            if os.path.exists(p):
+                os.unlink(p)
+
+    def test_pointer_tools_forward_shot_id_and_force_only_when_set(self):
+        fake_nr = mock.Mock()
+        fake_nr.screen_point.side_effect = lambda x, y, fs, **kw: (int(x), int(y))
+        fake_nr.cursor.return_value = True
+        fake_nr.move.return_value = True
+        fake_nr.scroll.return_value = True
+        fake_nr.drag.return_value = True
+
+        with mock.patch.object(mcp_server, "_get_desktop", return_value=fake_nr):
+            mcp_server.cul_cursor(x=1, y=2, shot_id="sh_c")
+            fake_nr.screen_point.assert_called_with(1, 2, True, shot_id="sh_c")
+
+            mcp_server.cul_move(3, 4, shot_id="sh_m", force=True)
+            fake_nr.screen_point.assert_called_with(3, 4, True, shot_id="sh_m")
+            fake_nr.move.assert_called_with(3, 4, force=True)
+
+            mcp_server.cul_scroll(5, x=6, y=7, from_screenshot=False, shot_id="sh_s", force=True)
+            fake_nr.screen_point.assert_called_with(6, 7, True, shot_id="sh_s")
+            fake_nr.scroll.assert_called_with(5, 0, at=(6, 7), force=True)
+
+            mcp_server.cul_scroll(2, x=8, y=9)
+            fake_nr.screen_point.assert_called_with(8, 9, True)
+            fake_nr.scroll.assert_called_with(2, 0, at=(8, 9))
+
+            mcp_server.cul_drag(1, 2, 3, 4, shot_id="sh_d", force=True)
+            fake_nr.drag.assert_called_with(1, 2, 3, 4, button="left", steps=12, force=True)
+
+            mcp_server.cul_drag(1, 2, 3, 4)
+            fake_nr.drag.assert_called_with(1, 2, 3, 4, button="left", steps=12)
+
+    def test_cul_batch_target_window_aborts_on_focus_drift(self):
+        fake_nr = mock.Mock()
+        fake_nr.type_text.return_value = True
+        fake_nr.windows.side_effect = [
+            [_FakeWindow("win:1", focused=True)],
+            [_FakeWindow("win:2", focused=True)],
+        ]
+        with mock.patch.object(mcp_server, "_get_desktop", return_value=fake_nr):
+            res = json.loads(
+                mcp_server.cul_batch(
+                    steps=[
+                        {"tool": "type", "args": {"text": "first"}},
+                        {"tool": "key", "args": {"combo": "Return"}},
+                        {"tool": "type", "args": {"text": "never1"}},
+                        {"tool": "click_at", "args": {"x": 10, "y": 10}},
+                    ],
+                    after=False,
+                    target_window="win:1",
+                )
+            )
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["skipped"], 2)
+        self.assertEqual(len(res["steps"]), 2)
+        self.assertTrue(res["steps"][0]["ok"])
+        self.assertEqual(res["steps"][1]["code"], "FOCUS_DRIFT")
+        self.assertIn("win:1", res["steps"][1]["error"])
+        self.assertIn("win:2", res["steps"][1]["error"])
+        fake_nr.key.assert_not_called()
+
+    def test_real_desktop_single_resolution_preserves_float_and_action_point(self):
+        import contextlib
+        from computer_use_linux.desktop import ComputerUseLinux
+        from computer_use_linux.models import Screenshot, layout_fingerprint
+
+        screens = [
+            {"name": "HDMI-A-2", "x": 0, "y": 0, "w": 1080, "h": 1920},
+            {"name": "DP-4", "x": 1080, "y": 336, "w": 1920, "h": 1080},
+        ]
+        clicks = []
+
+        class _FakeDesk:
+            def click_and_return(self, x, y, btn, count, back):
+                clicks.append((x, y, btn, count))
+
+            def pointer_pos(self):
+                return None
+
+        cul = ComputerUseLinux.__new__(ComputerUseLinux)
+        cul.desktop = _FakeDesk()
+        cul.screens = lambda: screens
+        cul._lease = lambda: contextlib.nullcontext()
+        cul._agent_cursor = lambda x, y: None
+        shot = Screenshot(
+            path="/tmp/e.png", width=1080, height=1920,
+            scale=1.0, origin=(0.0, 0.0), shot_id="sh_real",
+            layout_hash=layout_fingerprint(screens),
+        )
+        cul.get_screenshot = lambda sid=None: shot
+
+        with mock.patch.object(mcp_server, "_get_desktop", return_value=cul):
+            res = json.loads(mcp_server.cul_click_at(1079.6, 100.0, shot_id="sh_real"))
+        self.assertTrue(res["ok"])
+        self.assertEqual(clicks, [(1079.6, 100.0, "left", 1)])
+        self.assertEqual(res["clicked"], [1079.6, 100])
+        self.assertEqual(cul._last_action_point_shot, (1079.6, 100.0))
+        self.assertEqual(cul._last_action_shot_id, "sh_real")
+
+    def test_cul_screenshot_fmt_quality_bypass_dedup_and_save_path_resets(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            p = tf.name
+        Path(p).write_bytes(b"pngbytes")
+        try:
+            def make_shot(_path, fmt="png", quality=85, save_path=None, **kw):
+                return mock.Mock(
+                    path=save_path or p, width=800, height=600, scale=1.0,
+                    scale_x=1.0, scale_y=1.0, origin=(0.0, 0.0), screen="DP-1",
+                    shot_id=f"sh_{fmt}_{quality}", frame_hash="same_hash",
+                    overlay_mode="none", overlay_map={},
+                )
+
+            fake_nr = mock.Mock()
+            fake_nr.screenshot.side_effect = make_shot
+            mcp_server._last_shot_dedup.update({"key": None, "streak": 0})
+            with mock.patch.object(mcp_server, "_get_desktop", return_value=fake_nr):
+                r1 = mcp_server.cul_screenshot(fmt="png")
+                self.assertIsInstance(r1, list)
+                r2 = mcp_server.cul_screenshot(fmt="jpeg", quality=85)
+                self.assertIsInstance(r2, list)
+                r3 = mcp_server.cul_screenshot(fmt="jpeg", quality=70)
+                self.assertIsInstance(r3, list)
+                r4 = json.loads(mcp_server.cul_screenshot(fmt="jpeg", quality=70))
+                self.assertTrue(r4["unchanged"])
+                # save_path must reset dedup state
+                _ = json.loads(mcp_server.cul_screenshot(fmt="jpeg", quality=70, save_path=p))
+                r5 = mcp_server.cul_screenshot(fmt="jpeg", quality=70)
+                self.assertIsInstance(r5, list)
+        finally:
+            mcp_server._last_shot_dedup.update({"key": None, "streak": 0})
+            if os.path.exists(p):
+                os.unlink(p)
+
 
 if __name__ == "__main__":
     unittest.main()

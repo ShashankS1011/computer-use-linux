@@ -36,6 +36,46 @@ _nr: Any = None
 # iş parçacığı güvenli değil — çağrılar sırayla. RLock: batch iç içe çağırır.
 _lock = threading.RLock()
 _depth = threading.local()      # iç içe araç çağrısı derinliği (batch, takma adlar)
+_last_shot_dedup: dict[str, Any] = {"key": None, "streak": 0}
+
+
+def _opt_str(obj: Any, attr: str, default: str = "") -> str:
+    val = getattr(obj, attr, default)
+    return val if isinstance(val, str) else default
+
+
+def _opt_float(obj: Any, attr: str) -> Optional[float]:
+    val = getattr(obj, attr, None)
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return float(val)
+    return None
+
+
+def _opt_dict(obj: Any, attr: str) -> dict:
+    val = getattr(obj, attr, None)
+    return val if isinstance(val, dict) else {}
+
+
+def _som_legend(overlay_map: dict, limit: int = 40) -> str:
+    parts: list[str] = []
+    items = list(overlay_map.items())
+    for key, entry in items[:limit]:
+        if not isinstance(entry, dict):
+            continue
+        role = entry.get("role", "")
+        name = entry.get("name", "")
+        if not isinstance(role, str):
+            role = ""
+        if not isinstance(name, str):
+            name = ""
+        name = name.replace("\n", " ").strip()
+        if len(name) > 40:
+            name = name[:37] + "..."
+        label = f"[{role}] {name}".strip() if role else name
+        parts.append(f"{key}:{label}" if label else f"{key}")
+    if len(items) > limit:
+        parts.append(f"... (+{len(items) - limit} more)")
+    return "; ".join(parts)
 
 
 def _compact(result: Any) -> Any:
@@ -276,38 +316,126 @@ def cul_click(ref: str) -> bool:
     return bool(_get_desktop().click(ref))
 
 
+def _shot_dedup_key(
+    frame_hash: str,
+    overlay_mode: str,
+    overlay_map: dict,
+    screen_name: str,
+    window_ref: str,
+    region: Optional[list[float]],
+    fmt: str,
+    quality: int,
+) -> tuple:
+    from computer_use_linux.overlay import overlay_map_hash
+    return (
+        frame_hash,
+        overlay_mode,
+        overlay_map_hash(overlay_map),
+        screen_name,
+        window_ref,
+        tuple(region) if region else None,
+        "jpeg" if fmt in ("jpeg", "jpg") else "png",
+        int(quality),
+    )
+
+
+def _is_real_desktop(nr: Any) -> bool:
+    try:
+        from computer_use_linux.desktop import ComputerUseLinux
+        return isinstance(nr, ComputerUseLinux)
+    except Exception:
+        return False
+
+
+def _display_coord(val: float) -> int | float:
+    return int(round(val)) if abs(val - round(val)) < 1e-6 else round(val, 2)
+
+
 @mcp.tool(structured_output=False, annotations=_MUTATING)
 @_tool_errors
 def cul_click_at(x: float, y: float, button: str = "left", double: bool = False,
-                 from_screenshot: bool = True, delivery: str = "focus") -> dict:
+                 from_screenshot: bool = True, delivery: str = "focus",
+                 shot_id: str = "", force: bool = False,
+                 capture_after: bool = False) -> Any:
     """Real mouse click at a point. button: left | right | middle.
 
     With from_screenshot=True (default) x, y are pixel coordinates in the
-    image returned by the last cul_screenshot call (cropping and scaling
-    are converted for you). With False they are absolute screen pixels.
+    image returned by the last cul_screenshot call (or the shot named by
+    shot_id). With False they are absolute screen pixels.
     delivery='background' routes via virtual tablet pen on KDE/GNOME Wayland so
-    the user's pointer stays put.
+    the user's pointer stays put. force=True bypasses dead-zone rejection (never
+    stale/out-of-shot). capture_after=True attaches post-action diff + fresh shot.
     """
     nr = _get_desktop()
-    sx, sy = nr.screen_point(x, y, from_screenshot)
+    use_from_shot = True if shot_id else from_screenshot
+    before_windows = None
+    before_img = None
+    if capture_after:
+        try:
+            before_windows = nr.windows()
+        except Exception:
+            before_windows = None
+        last_clean = getattr(nr, "_last_clean_shot", None)
+        if isinstance(last_clean, tuple) and len(last_clean) >= 2:
+            before_img = last_clean[1]
+    click_kwargs: dict[str, Any] = {"button": button, "count": 2 if double else 1}
     if delivery != "focus":
-        nr.click_at(sx, sy, button=button, count=2 if double else 1, delivery=delivery)
+        click_kwargs["delivery"] = delivery
+    if force:
+        click_kwargs["force"] = True
+    if _is_real_desktop(nr) and use_from_shot:
+        click_kwargs["from_shot"] = True
+        if shot_id:
+            click_kwargs["shot_id"] = shot_id
+        nr.click_at(x, y, **click_kwargs)
+        pt = getattr(nr, "_last_action_point_screen", None)
+        sx, sy = (float(pt[0]), float(pt[1])) if pt is not None else (float(x), float(y))
+        out_clicked = [_display_coord(sx), _display_coord(sy)]
     else:
-        nr.click_at(sx, sy, button=button, count=2 if double else 1)
-    out: dict[str, Any] = {"ok": True, "clicked": [sx, sy], "button": button, "double": double}
+        sp_kwargs: dict[str, Any] = {"shot_id": shot_id} if shot_id else {}
+        sx, sy = nr.screen_point(x, y, use_from_shot, **sp_kwargs)
+        nr.click_at(sx, sy, **click_kwargs)
+        out_clicked = [sx, sy]
+    out: dict[str, Any] = {"ok": True, "clicked": out_clicked, "button": button, "double": double}
     warn = getattr(nr, "last_point_warning", None)
     if isinstance(warn, str) and warn:
         out["warning"] = warn
     route = getattr(nr, "last_delivery_route", None)
     if delivery != "focus" and isinstance(route, str) and route:
         out["route"] = route
+    if capture_after:
+        try:
+            if before_img is not None:
+                try:
+                    out["after"] = nr.after(before_windows=before_windows, before_img=before_img)
+                except TypeError:
+                    out["after"] = nr.after(before_windows=before_windows)
+            else:
+                out["after"] = nr.after(before_windows=before_windows)
+        except Exception as e:
+            out["after"] = f"(after unavailable: {e})"
+        info = getattr(nr, "last_after_info", None)
+        if isinstance(info, dict) and isinstance(info.get("verdict"), str):
+            out["verdict"] = info["verdict"]
+        try:
+            after_shot = nr.screenshot(None, max_width=1568, screen="active")
+            after_shot_id = _opt_str(after_shot, "shot_id")
+            if after_shot_id:
+                out["after_shot_id"] = after_shot_id
+            after_path = _opt_str(after_shot, "path")
+            if after_path:
+                from mcp.server.mcpserver import Image
+                return [Image(path=after_path), _compact(out)]
+        except Exception:
+            pass
     return out
 
 
 @mcp.tool(structured_output=False, annotations=_INDICATOR)
 @_tool_errors
 def cul_cursor(x: Optional[float] = None, y: Optional[float] = None,
-               hide: bool = False, from_screenshot: bool = True) -> dict:
+               hide: bool = False, from_screenshot: bool = True,
+               shot_id: str = "") -> dict:
     """Move the agent's OWN visible pointer so the user can see where you act.
 
     This is a separate on-screen arrow, not the user's mouse: it never moves
@@ -321,16 +449,29 @@ def cul_cursor(x: Optional[float] = None, y: Optional[float] = None,
         return {"hidden": bool(nr.cursor_hide())}
     if x is None or y is None:
         raise ValueError("x and y are required unless hide=True")
-    sx, sy = nr.screen_point(x, y, from_screenshot)
+    sp_kwargs: dict[str, Any] = {"shot_id": shot_id} if shot_id else {}
+    sx, sy = nr.screen_point(x, y, True if shot_id else from_screenshot, **sp_kwargs)
     return {"ok": bool(nr.cursor(sx, sy)), "at": [sx, sy]}
 
 
 @mcp.tool(structured_output=False, annotations=_MUTATING)
 @_tool_errors
-def cul_move(x: float, y: float, from_screenshot: bool = True) -> bool:
+def cul_move(x: float, y: float, from_screenshot: bool = True,
+             shot_id: str = "", force: bool = False) -> bool:
     """Move the real mouse pointer to (x, y) without clicking (hover menus, tooltips)."""
     nr = _get_desktop()
-    sx, sy = nr.screen_point(x, y, from_screenshot)
+    use_from_shot = True if shot_id else from_screenshot
+    if _is_real_desktop(nr) and use_from_shot:
+        mv_kwargs: dict[str, Any] = {"from_shot": True}
+        if shot_id:
+            mv_kwargs["shot_id"] = shot_id
+        if force:
+            mv_kwargs["force"] = True
+        return bool(nr.move(x, y, **mv_kwargs))
+    sp_kwargs: dict[str, Any] = {"shot_id": shot_id} if shot_id else {}
+    sx, sy = nr.screen_point(x, y, use_from_shot, **sp_kwargs)
+    if force:
+        return bool(nr.move(sx, sy, force=True))
     return bool(nr.move(sx, sy))
 
 
@@ -338,7 +479,8 @@ def cul_move(x: float, y: float, from_screenshot: bool = True) -> bool:
 @_tool_errors
 def cul_scroll(steps: int, x: Optional[float] = None, y: Optional[float] = None,
                from_screenshot: bool = True, horizontal: int = 0,
-               delivery: str = "focus") -> bool:
+               delivery: str = "focus", shot_id: str = "",
+               force: bool = False) -> bool:
     """Scroll the mouse wheel: positive steps scroll down, negative up.
 
     If x, y are given the wheel is used over that point (screenshot
@@ -347,10 +489,23 @@ def cul_scroll(steps: int, x: Optional[float] = None, y: Optional[float] = None,
     delivery='background' uses virtual touch panning on KDE/GNOME Wayland.
     """
     nr = _get_desktop()
-    at = nr.screen_point(x, y, from_screenshot) if x is not None and y is not None else None
+    use_from_shot = True if shot_id else from_screenshot
+    sc_kwargs: dict[str, Any] = {}
     if delivery != "focus":
-        return bool(nr.scroll(steps, horizontal, at=at, delivery=delivery))
-    return bool(nr.scroll(steps, horizontal, at=at))
+        sc_kwargs["delivery"] = delivery
+    if force:
+        sc_kwargs["force"] = True
+    if x is not None and y is not None and _is_real_desktop(nr) and use_from_shot:
+        sc_kwargs["at"] = (x, y)
+        sc_kwargs["from_shot"] = True
+        if shot_id:
+            sc_kwargs["shot_id"] = shot_id
+        return bool(nr.scroll(steps, horizontal, **sc_kwargs))
+    sp_kwargs: dict[str, Any] = {"shot_id": shot_id} if shot_id else {}
+    at = (nr.screen_point(x, y, use_from_shot, **sp_kwargs)
+          if x is not None and y is not None else None)
+    sc_kwargs["at"] = at
+    return bool(nr.scroll(steps, horizontal, **sc_kwargs))
 
 
 @mcp.tool(structured_output=False, annotations=_MUTATING)
@@ -358,14 +513,25 @@ def cul_scroll(steps: int, x: Optional[float] = None, y: Optional[float] = None,
 def cul_drag(x1: float, y1: float, x2: float, y2: float,
              from_screenshot: bool = True,
              button: str = "left", steps: int = 12,
-             delivery: str = "focus") -> bool:
+             delivery: str = "focus", shot_id: str = "",
+             force: bool = False) -> bool:
     """Press at (x1, y1), move to (x2, y2), release — drag and drop, sliders, selections."""
     nr = _get_desktop()
-    a = nr.screen_point(x1, y1, from_screenshot)
-    b = nr.screen_point(x2, y2, from_screenshot)
+    use_from_shot = True if shot_id else from_screenshot
+    dr_kwargs: dict[str, Any] = {"button": button, "steps": steps}
     if delivery != "focus":
-        return bool(nr.drag(a[0], a[1], b[0], b[1], button=button, steps=steps, delivery=delivery))
-    return bool(nr.drag(a[0], a[1], b[0], b[1], button=button, steps=steps))
+        dr_kwargs["delivery"] = delivery
+    if force:
+        dr_kwargs["force"] = True
+    if _is_real_desktop(nr) and use_from_shot:
+        dr_kwargs["from_shot"] = True
+        if shot_id:
+            dr_kwargs["shot_id"] = shot_id
+        return bool(nr.drag(x1, y1, x2, y2, **dr_kwargs))
+    sp_kwargs: dict[str, Any] = {"shot_id": shot_id} if shot_id else {}
+    a = nr.screen_point(x1, y1, use_from_shot, **sp_kwargs)
+    b = nr.screen_point(x2, y2, use_from_shot, **sp_kwargs)
+    return bool(nr.drag(a[0], a[1], b[0], b[1], **dr_kwargs))
 
 
 @mcp.tool(structured_output=False, annotations=_MUTATING)
@@ -422,16 +588,21 @@ def cul_type(text: str, window_ref: str = "", delivery: str = "focus",
 def cul_screenshot(window_ref: str = "", max_width: int = 1568, screen: str = "active",
                    region: list[float] | None = None, fmt: str = "png",
                    quality: int = 85, max_bytes: int = 2097152,
-                   save_path: str = "") -> Any:
+                   save_path: str = "", overlay: str = "none",
+                   force_full: bool = False) -> Any:
     """See the screen: returns the image (or saves to save_path with 0 image tokens).
 
     By default only the monitor holding the active window is captured, so text
     stays readable on multi-monitor desktops. screen: "active", "all", or a
     monitor name/index. window_ref crops to one window; region [x, y, w, h] zooms
     into an area. fmt: "png" | "jpeg", max_bytes caps payload size.
+    overlay: "none" | "som" (numbered element badges + legend) | "grid" (pixel grid).
+    force_full=True bypasses unchanged-frame deduplication and always sends image bytes.
     """
     from mcp.server.mcpserver import Image
     import os
+    if overlay not in ("none", "som", "grid"):
+        raise ValueError(f"overlay must be 'none', 'som', or 'grid', got {overlay!r}")
     kwargs: dict[str, Any] = {
         "window_ref": window_ref or None,
         "max_width": max_width,
@@ -448,8 +619,20 @@ def cul_screenshot(window_ref: str = "", max_width: int = 1568, screen: str = "a
         kwargs["max_bytes"] = max_bytes
     if save_path:
         kwargs["save_path"] = save_path
+    if overlay != "none":
+        kwargs["overlay"] = overlay
     shot = _get_desktop().screenshot(None, **kwargs)
+    shot_id = _opt_str(shot, "shot_id")
+    frame_hash = _opt_str(shot, "frame_hash")
+    overlay_mode = _opt_str(shot, "overlay_mode") or overlay
+    overlay_map = _opt_dict(shot, "overlay_map")
+    screen_name = _opt_str(shot, "screen")
+    sx = _opt_float(shot, "scale_x")
+    sy = _opt_float(shot, "scale_y")
     if save_path:
+        with _lock:
+            _last_shot_dedup["key"] = None
+            _last_shot_dedup["streak"] = 0
         return {
             "file_path": shot.path,
             "width": shot.width,
@@ -458,12 +641,56 @@ def cul_screenshot(window_ref: str = "", max_width: int = 1568, screen: str = "a
             "origin": list(shot.origin),
             "format": "jpeg" if fmt in ("jpeg", "jpg") else "png",
             "bytes": os.path.getsize(shot.path) if os.path.exists(shot.path) else 0,
-            **({"screen": shot.screen} if shot.screen else {}),
+            **({"screen": screen_name} if screen_name else {}),
+            **({"shot_id": shot_id} if shot_id else {}),
         }
+    if frame_hash and not force_full:
+        dedup_key = _shot_dedup_key(
+            frame_hash, overlay_mode, overlay_map, screen_name,
+            window_ref, region, fmt, quality,
+        )
+        with _lock:
+            if dedup_key == _last_shot_dedup["key"] and _last_shot_dedup["streak"] < 2:
+                _last_shot_dedup["streak"] += 1
+                return {
+                    "unchanged": True,
+                    "streak": _last_shot_dedup["streak"],
+                    "shot_id": shot_id,
+                    "width": shot.width,
+                    "height": shot.height,
+                    "origin": list(shot.origin),
+                    "scale": shot.scale,
+                    "scale_x": sx,
+                    "scale_y": sy,
+                    **({"screen": screen_name} if screen_name else {}),
+                    **({"overlay_map": overlay_map} if overlay_map else {}),
+                }
+            _last_shot_dedup["key"] = dedup_key
+            _last_shot_dedup["streak"] = 0
+    else:
+        with _lock:
+            if force_full and frame_hash:
+                _last_shot_dedup["key"] = _shot_dedup_key(
+                    frame_hash, overlay_mode, overlay_map, screen_name,
+                    window_ref, region, fmt, quality,
+                )
+            else:
+                _last_shot_dedup["key"] = None
+            _last_shot_dedup["streak"] = 0
     note = (f"{shot.width}x{shot.height} image; screen = origin {list(shot.origin)} + "
-            f"image / {shot.scale:.4f}. Use cul_click_at(x, y) with image pixels.")
-    if shot.screen:
-        note += f" Monitor: {shot.screen}."
+            f"image / {shot.scale:.4f}.")
+    if sx is not None and sy is not None and (abs(sx - sy) > 1e-4 or abs(sx - float(shot.scale)) > 1e-4):
+        note += f" (scale_x={sx:.4f}, scale_y={sy:.4f})"
+    if shot_id:
+        note += f" shot_id={shot_id}."
+    click_hint = f"cul_click_at(x, y, shot_id='{shot_id}')" if shot_id else "cul_click_at(x, y)"
+    note += f" Use {click_hint} with image pixels."
+    if screen_name:
+        note += f" Monitor: {screen_name}."
+    if overlay_map:
+        legend = _som_legend(overlay_map, limit=40)
+        if legend:
+            note += f" SoM: {legend}"
     return [Image(path=shot.path), note]
 
 
@@ -657,9 +884,15 @@ _BATCH_TOOLS = {
 }
 
 
+_MUTATING_BATCH_TOOLS = {
+    "click", "click_text", "click_at", "move", "set_text",
+    "fill", "key", "type", "scroll", "drag",
+}
+
+
 @mcp.tool(structured_output=False, annotations=_MUTATING)
 @_tool_errors
-def cul_batch(steps: list[dict], after: bool = True) -> dict:
+def cul_batch(steps: list[dict], after: bool = True, target_window: str = "") -> dict:
     """Run several actions in ONE call, in order; stop at the first failure.
 
     steps: [{"tool": "click", "args": {"ref": "@s…:e4"}},
@@ -668,6 +901,8 @@ def cul_batch(steps: list[dict], after: bool = True) -> dict:
     tool is one of: click, click_text, click_at, move, set_text, fill, key, type,
     scroll, drag, window_action, wait, tree, find, terminal_send,
     terminal_read, run, send_keys, read_screen (args as in those tools).
+    target_window: if set, aborts before any mutating step with code=FOCUS_DRIFT
+    when the focused window ref no longer matches target_window.
     after=True (default) appends what changed on screen afterwards, so no
     separate verification call is needed.
     """
@@ -684,6 +919,22 @@ def cul_batch(steps: list[dict], after: bool = True) -> dict:
             out.append({"tool": name, "ok": False, "error": f"unknown or not batchable tool: {name}"})
             failed = True
             break
+        if target_window and name in _MUTATING_BATCH_TOOLS:
+            try:
+                cur_windows = nr.windows()
+            except Exception:
+                cur_windows = []
+            focused = next((w for w in cur_windows if getattr(w, "focused", False)), None)
+            focused_ref = _opt_str(focused, "ref") if focused is not None else ""
+            if focused_ref != target_window:
+                out.append({
+                    "tool": name,
+                    "ok": False,
+                    "code": "FOCUS_DRIFT",
+                    "error": f"focus drifted from {target_window} to {focused_ref or 'none'}",
+                })
+                failed = True
+                break
         try:
             out.append({"tool": name, "ok": True, "result": fn(**(st.get("args") or {}))})
         except Exception as e:
