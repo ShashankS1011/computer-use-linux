@@ -1,3 +1,4 @@
+<!-- mcp-name: io.github.m3lonxd/computer-use-linux -->
 <div align="center">
   <a href="https://computeruselinux.vercel.app">
     <img src="./site/assets/logo.png" alt="Computer Use Linux" width="124">
