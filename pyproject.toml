@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "computer-use-linux"
-version = "0.9.0"
+version = "0.9.1"
 description = "Desktop vision and control for AI agents: windows, real mouse/keyboard, accessibility tree, and open terminals"
 readme = "README.md"
 license = "MIT"

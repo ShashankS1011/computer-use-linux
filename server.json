@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
   "name": "io.github.m3lonxd/computer-use-linux",
   "title": "Computer Use Linux",
-  "description": "Cross-platform desktop vision, accessibility tree, input, and terminal control MCP server for AI agents (Linux Wayland/X11, Windows, macOS).",
-  "version": "0.9.0",
+  "description": "Desktop vision, accessibility, input, and terminal MCP server for AI agents (Linux/Win/macOS).",
+  "version": "0.9.1",
   "websiteUrl": "https://computeruselinux.vercel.app",
   "repository": {
     "url": "https://github.com/m3lonxd/computer-use-linux",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "computer-use-linux",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "transport": {
         "type": "stdio"
       }
