@@ -238,8 +238,16 @@ Input-injection suites run inside isolated sandboxes (`tests/sandbox.sh` with se
 ## Resources & contributing
 
 - **Docs:** [Website](https://computeruselinux.vercel.app/) · [System dependencies](docs/DEPENDENCIES.md) · [Harness matrix](docs/HARNESSES.md) · [Türkçe README](README.tr.md)
-- **Contributing:** Read [CONTRIBUTING.md](CONTRIBUTING.md) or browse [`good first issue`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). Please **star the repository** before claiming an issue or opening a PR (`star-check`).
+- **Contributing:** Read [CONTRIBUTING.md](CONTRIBUTING.md), visit the [Start Contributing discussion](https://github.com/m3lonxd/computer-use-linux/discussions/93), or browse [`good first issue`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). Please **star the repository** before claiming an issue or opening a PR (`star-check`).
 - **Security:** Report vulnerabilities privately per [SECURITY.md](SECURITY.md).
 - **Third-party notices:** See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — input lease and snapshot ref ideas were adapted from [`vercel-labs/agent-desktop`](https://github.com/vercel-labs/agent-desktop) (Apache-2.0), and additional compositor, terminal, AT-SPI hardening, and background-input drivers were adapted from [`agent-sh/computer-use-linux`](https://github.com/agent-sh/computer-use-linux) (MIT).
 - **More by m3lon:** [Zen Browser Lite](https://github.com/m3lonxd/zen-browser-lite) ([site](https://zenbrowserlite.vercel.app)) · [NexGuard](https://github.com/m3lonxd/nexguard) ([site](https://nexguard.duckdns.org)) · [MAD68 HE Studio](https://github.com/m3lonxd/mad68-linux) · [Colab LLM Launcher](https://github.com/m3lonxd/colab-llm-launcher) · [YouTube](https://www.youtube.com/@m3lonxd)
 - **License:** [MIT](LICENSE) · Maintained by [m3lon](https://github.com/m3lonxd)
+
+### Contributors
+
+Most `good first issue`s run 100% headless (no desktop session needed) and take under 5 minutes — [start here](https://github.com/m3lonxd/computer-use-linux/discussions/93).
+
+<a href="https://github.com/m3lonxd/computer-use-linux/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=m3lonxd/computer-use-linux" alt="Contributors to computer-use-linux" />
+</a>

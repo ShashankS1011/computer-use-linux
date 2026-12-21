@@ -237,8 +237,16 @@ Girdi enjeksiyonu testleri gerçek masaüstüne ve farene dokunmayan izole ortam
 ## Kaynaklar ve katkı
 
 - **Belgeler:** [Web sitesi](https://computeruselinux.vercel.app/tr/) · [Sistem bağımlılıkları](docs/DEPENDENCIES.tr.md) · [Harness matrisi](docs/HARNESSES.tr.md) · [English README](README.md)
-- **Katkı:** [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyabilir ya da [`good first issue`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) ve [`help wanted`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) etiketlerine bakabilirsin. Issue üstlenmeden veya PR açmadan önce depoya **yıldız ver** (`star-check`).
+- **Katkı:** [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyabilir, [Katkıya Başla tartışmasına](https://github.com/m3lonxd/computer-use-linux/discussions/93) uğrayabilir ya da [`good first issue`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) ve [`help wanted`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) etiketlerine bakabilirsin. Issue üstlenmeden veya PR açmadan önce depoya **yıldız ver** (`star-check`).
 - **Güvenlik:** Güvenlik açıklarını [SECURITY.md](SECURITY.md) üzerinden gizlice bildir.
 - **Üçüncü parti bildirimleri:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — girdi kirası ve anlık görüntü ref fikirleri [`vercel-labs/agent-desktop`](https://github.com/vercel-labs/agent-desktop) (Apache-2.0) projesinden; ek compositor, terminal, AT-SPI sertleştirmesi ve arka plan girdi kanalları [`agent-sh/computer-use-linux`](https://github.com/agent-sh/computer-use-linux) (MIT) projesinden uyarlanmıştır.
 - **m3lon'un diğer projeleri:** [Zen Browser Lite](https://github.com/m3lonxd/zen-browser-lite) ([site](https://zenbrowserlite.vercel.app)) · [NexGuard](https://github.com/m3lonxd/nexguard) ([site](https://nexguard.duckdns.org)) · [MAD68 HE Studio](https://github.com/m3lonxd/mad68-linux) · [Colab LLM Launcher](https://github.com/m3lonxd/colab-llm-launcher) · [YouTube](https://www.youtube.com/@m3lonxd)
 - **Lisans:** [MIT](LICENSE) · Geliştiren: [m3lon](https://github.com/m3lonxd)
+
+### Katkıda Bulunanlar
+
+Çoğu `good first issue` **%100 başsız (headless)** çalışır (masaüstü oturumu gerekmez) ve 5 dakikadan kısa sürer — [buradan başla](https://github.com/m3lonxd/computer-use-linux/discussions/93).
+
+<a href="https://github.com/m3lonxd/computer-use-linux/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=m3lonxd/computer-use-linux" alt="computer-use-linux katkıda bulunanları" />
+</a>
