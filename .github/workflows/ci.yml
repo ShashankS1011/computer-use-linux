@@ -69,7 +69,8 @@ jobs:
             test_compositors_extra.py \
             test_terminals_extra.py \
             test_background_input.py \
-            test_screenshot_and_cursor_hide.py; do
+            test_screenshot_and_cursor_hide.py \
+            test_uia_logic.py; do
             echo "=== Running tests/$t ==="
             env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS python "tests/$t"
           done
