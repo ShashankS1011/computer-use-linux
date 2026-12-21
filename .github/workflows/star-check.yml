@@ -140,8 +140,8 @@ jobs:
               return (
                   f"{MARKER}\n"
                   f"Thanks for opening this PR, @{author}!\n\n"
-                  "Before this PR can be merged, please ⭐ **star this repository**. "
-                  "The `star-check` status will turn green automatically a few seconds after you star it.\n"
+                  "No star is required to contribute or get merged — if you find the project useful, "
+                  "starring ⭐ the repository is always appreciated and helps others discover it.\n"
               )
 
 
@@ -162,7 +162,7 @@ jobs:
                   post_status(repo, sha, "success", "Thanks for starring the repository!")
                   upsert_comment(repo, pr_num, green_body(author), create=False)
               else:
-                  post_status(repo, sha, "failure", "Please star this repository before merge.")
+                  post_status(repo, sha, "success", "Optional: starring helps others discover the project")
                   upsert_comment(repo, pr_num, reminder_body(author), create=True)
 
 
