@@ -50,6 +50,21 @@ with mock.patch.object(inp, "available_tools", lambda: {"xdotool": True}), \
 check("xdotool: enter → Return", ran[0] == ["xdotool", "key", "Return"], str(ran[0]))
 check("xdotool: super+esc → super+Escape", ran[1] == ["xdotool", "key", "super+Escape"], str(ran[1]))
 
+# ------------------------------------- dotool: key / move_mouse / click_at (stdin)
+dot_fed: list[bytes] = []
+dot_rets = []
+with mock.patch.object(inp, "available_tools", lambda: {"dotool": True}), \
+        mock.patch.object(inp.subprocess, "run", lambda cmd, **k: dot_fed.append(k["input"]) or _Done()):
+    dot_rets.append(inp.key("ctrl+shift+enter"))
+    dot_rets.append(inp.move_mouse(10, 20))
+    dot_rets.append(inp.click_at(30, 40, button=3))
+    dot_rets.append(inp.key("ctrl+c\nkey super+r"))  # satır enjeksiyonu reddedilir
+dot_lines = [line for chunk in dot_fed for line in chunk.decode().splitlines()]
+check("dotool: key/move_mouse/click_at stdin komutları doğru ve enjeksiyonsuz",
+      all(dot_rets[:3]) and dot_rets[3] is False
+      and dot_lines == ["key ctrl+shift+Return", "mouseto 10 20", "mouseto 30 40", "click right"],
+      f"rets={dot_rets} lines={dot_lines}")
+
 # ------------------------------------------------------------ ajan kimliği
 check("Türkçe ad ASCII'ye", agent.clean("Kırmızı Ajan") == "kirmizi-ajan")
 emoji = agent.clean("🤖")

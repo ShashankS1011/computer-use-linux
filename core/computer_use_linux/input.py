@@ -6,6 +6,7 @@ Araç yoksa zarifçe False döner, import patlamaz.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -88,6 +89,24 @@ def _parse_combo(combo: str) -> tuple[list[str], str]:
     return parts[:-1], parts[-1]
 
 
+def _dotool_run(line: str) -> bool:
+    """Tek bir dotool komutunu stdin'den gönder (komut satırı başına bir komut)."""
+    try:
+        p = subprocess.run(["dotool"], input=(line + "\n").encode(), timeout=5.0,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return p.returncode == 0
+    except Exception:
+        return False
+
+
+def _dotool_key(name: str) -> str | None:
+    """dotool tuş adı; satır enjeksiyonuna karşı yalnızca [A-Za-z0-9_] kabul edilir."""
+    v = _KEY_ALIASES.get(name, name)
+    if v == "logo":
+        v = "super"
+    return v if re.fullmatch(r"[A-Za-z0-9_]+", v) else None
+
+
 def key(combo: str) -> bool:
     """Tuş kombinasyonu gönder. Örnek: 'ctrl+c', 'alt+F4', 'Return'."""
     mods, main = _parse_combo(combo)
@@ -108,6 +127,12 @@ def key(combo: str) -> bool:
         seq = "+".join([_KEY_ALIASES.get(m, m) for m in mods] + [_KEY_ALIASES.get(main, main)])
         return _run(["ydotool", "key", seq])
 
+    if t.get("dotool"):
+        names = [_dotool_key(k) for k in [*mods, main]]
+        if any(n is None for n in names):
+            return False
+        return _dotool_run("key " + "+".join(names))
+
     if t.get("xdotool"):
         # xdotool X keysym adlarını ister (Return, Escape…); logo → super
         def xsym(k: str) -> str:
@@ -123,9 +148,15 @@ def move_mouse(x: int, y: int) -> bool:
     t = available_tools()
     if t.get("ydotool"):
         return _run(["ydotool", "mousemove", "--absolute", "-x", str(x), "-y", str(y)])
+    if t.get("dotool"):
+        # dotool 'mouseto' mutlak konum ister; ekran boyutu DOTOOL_XYDIMS ile bildirilir.
+        return _dotool_run(f"mouseto {int(x)} {int(y)}")
     if t.get("xdotool"):
         return _run(["xdotool", "mousemove", str(x), str(y)])
     return False
+
+
+_DOTOOL_BUTTONS = {1: "left", 2: "middle", 3: "right"}
 
 
 def click_at(x: int, y: int, button: int = 1) -> bool:
@@ -137,6 +168,9 @@ def click_at(x: int, y: int, button: int = 1) -> bool:
     if t.get("ydotool"):
         # ydotool click: 0x40=sol bas, 0x80=sol bırak (basit: 'click 1')
         return _run(["ydotool", "click", str(button)])
+    if t.get("dotool"):
+        name = _DOTOOL_BUTTONS.get(button)
+        return _dotool_run(f"click {name}") if name else False
     if t.get("xdotool"):
         return _run(["xdotool", "click", str(button)])
     return False
