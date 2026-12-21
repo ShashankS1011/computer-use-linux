@@ -8,9 +8,9 @@
   <p align="center"><strong><a href="#kurulum">Kurulum</a></strong> · <strong><a href="https://computeruselinux.vercel.app/tr/">Web sitesi</a></strong> · <a href="./README.md">English</a></p>
 
   <p align="center">
-    <a href="https://github.com/m3lonxd/computer-use-linux/stargazers"><img src="https://img.shields.io/github/stars/m3lonxd/computer-use-linux?style=flat-square&color=f2922b" alt="GitHub yıldızları"></a>
-    <a href="https://github.com/m3lonxd/computer-use-linux/releases/latest"><img src="https://img.shields.io/github/v/release/m3lonxd/computer-use-linux?style=flat-square&color=38bdf8" alt="Son sürüm"></a>
-    <a href="https://github.com/m3lonxd/computer-use-linux/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/m3lonxd/computer-use-linux/ci.yml?branch=master&style=flat-square&label=tests" alt="Testler"></a>
+    <a href="https://github.com/omerdeb/computer-use-linux/stargazers"><img src="https://img.shields.io/github/stars/omerdeb/computer-use-linux?style=flat-square&color=f2922b" alt="GitHub yıldızları"></a>
+    <a href="https://github.com/omerdeb/computer-use-linux/releases/latest"><img src="https://img.shields.io/github/v/release/omerdeb/computer-use-linux?style=flat-square&color=38bdf8" alt="Son sürüm"></a>
+    <a href="https://github.com/omerdeb/computer-use-linux/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/omerdeb/computer-use-linux/ci.yml?branch=master&style=flat-square&label=tests" alt="Testler"></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8f8a7f?style=flat-square" alt="Lisans: MIT"></a>
   </p>
 </div>
@@ -60,7 +60,7 @@ Kabukla yapılabilen her iş için kabuğu kullanmaya devam et. `cul`, kabuğun 
 **Linux**
 
 ```bash
-git clone https://github.com/m3lonxd/computer-use-linux
+git clone https://github.com/omerdeb/computer-use-linux
 cd computer-use-linux
 ./install.sh                    # ~/bin altına komutları ve cul kısayolunu kurar, eksik paketleri listeler
 computer-use-linux setup        # erişilebilirliği açar; Wayland diyaloğunda "Allow restoring…" işaretle → Share
@@ -72,7 +72,7 @@ computer-use-linux caps         # etkin arka uçları ve izinleri gösterir
 **Windows (PowerShell, Python 3.9+)**
 
 ```powershell
-git clone https://github.com/m3lonxd/computer-use-linux
+git clone https://github.com/omerdeb/computer-use-linux
 cd computer-use-linux
 py -m pip install .[all]        # comtypes (UI Automation), pillow ve mcp otomatik gelir
 computer-use-linux caps
@@ -81,7 +81,7 @@ computer-use-linux caps
 **macOS (Python 3.9+)**
 
 ```bash
-git clone https://github.com/m3lonxd/computer-use-linux
+git clone https://github.com/omerdeb/computer-use-linux
 cd computer-use-linux
 python3 -m pip install '.[all]'
 computer-use-linux setup        # Erişilebilirlik ve Ekran Kaydı izinlerini bir kez açar
@@ -237,16 +237,16 @@ Girdi enjeksiyonu testleri gerçek masaüstüne ve farene dokunmayan izole ortam
 ## Kaynaklar ve katkı
 
 - **Belgeler:** [Web sitesi](https://computeruselinux.vercel.app/tr/) · [Sistem bağımlılıkları](docs/DEPENDENCIES.tr.md) · [Harness matrisi](docs/HARNESSES.tr.md) · [English README](README.md)
-- **Katkı:** [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyabilir, [Katkıya Başla tartışmasına](https://github.com/m3lonxd/computer-use-linux/discussions/93) uğrayabilir ya da [`good first issue`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) ve [`help wanted`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) etiketlerine bakabilirsin. Issue üstlenmeden veya PR açmadan önce depoya **yıldız ver** (`star-check`).
+- **Katkı:** [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyabilir, [Katkıya Başla tartışmasına](https://github.com/omerdeb/computer-use-linux/discussions/93) uğrayabilir ya da [`good first issue`](https://github.com/omerdeb/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) ve [`help wanted`](https://github.com/omerdeb/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) etiketlerine bakabilirsin. Katkılar memnuniyetle karşılanır — issue veya PR açmak için yıldız şart değil (yıldız vermek her zaman destek olur!).
 - **Güvenlik:** Güvenlik açıklarını [SECURITY.md](SECURITY.md) üzerinden gizlice bildir.
 - **Üçüncü parti bildirimleri:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — girdi kirası ve anlık görüntü ref fikirleri [`vercel-labs/agent-desktop`](https://github.com/vercel-labs/agent-desktop) (Apache-2.0) projesinden; ek compositor, terminal, AT-SPI sertleştirmesi ve arka plan girdi kanalları [`agent-sh/computer-use-linux`](https://github.com/agent-sh/computer-use-linux) (MIT) projesinden uyarlanmıştır.
-- **m3lon'un diğer projeleri:** [Zen Browser Lite](https://github.com/m3lonxd/zen-browser-lite) ([site](https://zenbrowserlite.vercel.app)) · [NexGuard](https://github.com/m3lonxd/nexguard) ([site](https://nexguard.duckdns.org)) · [MAD68 HE Studio](https://github.com/m3lonxd/mad68-linux) · [Colab LLM Launcher](https://github.com/m3lonxd/colab-llm-launcher) · [YouTube](https://www.youtube.com/@m3lonxd)
-- **Lisans:** [MIT](LICENSE) · Geliştiren: [m3lon](https://github.com/m3lonxd)
+- **m3lon'un diğer projeleri:** [Zen Browser Lite](https://github.com/omerdeb/zen-browser-lite) ([site](https://zenbrowserlite.vercel.app)) · [NexGuard](https://github.com/omerdeb/nexguard) ([site](https://nexguard.duckdns.org)) · [MAD68 HE Studio](https://github.com/omerdeb/mad68-linux) · [Colab LLM Launcher](https://github.com/omerdeb/colab-llm-launcher) · [YouTube](https://www.youtube.com/@m3lonxd)
+- **Lisans:** [MIT](LICENSE) · Geliştiren: [m3lon](https://github.com/omerdeb)
 
 ### Katkıda Bulunanlar
 
-Çoğu `good first issue` **%100 başsız (headless)** çalışır (masaüstü oturumu gerekmez) ve 5 dakikadan kısa sürer — [buradan başla](https://github.com/m3lonxd/computer-use-linux/discussions/93).
+Çoğu `good first issue` **%100 başsız (headless)** çalışır (masaüstü oturumu gerekmez) ve 5 dakikadan kısa sürer — [buradan başla](https://github.com/omerdeb/computer-use-linux/discussions/93).
 
-<a href="https://github.com/m3lonxd/computer-use-linux/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=m3lonxd/computer-use-linux" alt="computer-use-linux katkıda bulunanları" />
+<a href="https://github.com/omerdeb/computer-use-linux/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=omerdeb/computer-use-linux" alt="computer-use-linux katkıda bulunanları" />
 </a>

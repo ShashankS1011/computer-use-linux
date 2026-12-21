@@ -9,9 +9,9 @@
   <p align="center"><strong><a href="#install">Install</a></strong> · <strong><a href="#how-it-compares">Comparison</a></strong> · <strong><a href="docs/HARNESSES.md">Harness Matrix</a></strong> · <strong><a href="SECURITY.md">Security</a></strong> · <strong><a href="https://github.com/omerdeb/computer-use-linux/releases/latest">Releases</a></strong> · <strong><a href="https://computeruselinux.vercel.app">Website</a></strong> · <a href="./README.tr.md">Türkçe</a></p>
 
   <p align="center">
-    <a href="https://github.com/omerdeb/computer-use-linux/stargazers"><img src="https://img.shields.io/github/stars/m3lonxd/computer-use-linux?style=flat-square&color=f2922b" alt="GitHub stars"></a>
-    <a href="https://github.com/omerdeb/computer-use-linux/releases/latest"><img src="https://img.shields.io/github/v/release/m3lonxd/computer-use-linux?style=flat-square&color=38bdf8" alt="GitHub release"></a>
-    <a href="https://github.com/omerdeb/computer-use-linux/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/m3lonxd/computer-use-linux/ci.yml?branch=master&style=flat-square&label=tests" alt="Tests"></a>
+    <a href="https://github.com/omerdeb/computer-use-linux/stargazers"><img src="https://img.shields.io/github/stars/omerdeb/computer-use-linux?style=flat-square&color=f2922b" alt="GitHub stars"></a>
+    <a href="https://github.com/omerdeb/computer-use-linux/releases/latest"><img src="https://img.shields.io/github/v/release/omerdeb/computer-use-linux?style=flat-square&color=38bdf8" alt="GitHub release"></a>
+    <a href="https://github.com/omerdeb/computer-use-linux/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/omerdeb/computer-use-linux/ci.yml?branch=master&style=flat-square&label=tests" alt="Tests"></a>
     <a href="#platform-support"><img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-0c0f14?style=flat-square" alt="Platform: Linux | Windows | macOS"></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8f8a7f?style=flat-square" alt="License: MIT"></a>
   </p>
@@ -264,5 +264,5 @@ Input-injection suites run inside isolated sandboxes (`tests/sandbox.sh` with se
 Most `good first issue`s run 100% headless (no desktop session needed) and take under 5 minutes — [start here](https://github.com/omerdeb/computer-use-linux/discussions/93).
 
 <a href="https://github.com/omerdeb/computer-use-linux/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=m3lonxd/computer-use-linux" alt="Contributors to computer-use-linux" />
+  <img src="https://contrib.rocks/image?repo=omerdeb/computer-use-linux" alt="Contributors to computer-use-linux" />
 </a>
