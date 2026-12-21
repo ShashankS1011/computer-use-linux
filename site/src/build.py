@@ -987,9 +987,9 @@ def render(lang: str, st: dict[str, int]) -> str:
     person_id = "https://github.com/omerdeb#person"
     same_as = [
         "https://github.com/omerdeb",
-        "https://www.youtube.com/@m3lonxd",
-        "https://x.com/m3lonxdx",
-        "https://kick.com/m3lonxd",
+        "https://www.youtube.com/@omerdeb",
+        "https://x.com/omer_deb",
+        "https://kick.com/omerdeb",
         "https://computeruselinux.vercel.app",
         "https://zenbrowserlite.vercel.app",
         "https://nexguard.duckdns.org",
@@ -999,7 +999,7 @@ def render(lang: str, st: dict[str, int]) -> str:
             "@type": "Person",
             "@id": person_id,
             "name": "m3lon",
-            "alternateName": ["m3lonxd"],
+            "alternateName": ["omerdeb"],
             "url": "https://github.com/omerdeb",
             "sameAs": same_as,
         },
@@ -1119,7 +1119,7 @@ def main() -> int:
 - Security: {REPO_URL}/blob/master/SECURITY.md
 - Contributing: {REPO_URL}/blob/master/CONTRIBUTING.md (repository star required before claiming issues or opening external PRs)
 - License: MIT
-- Author: m3lon (m3lonxd) — https://github.com/omerdeb · https://www.youtube.com/@m3lonxd
+- Author: omerdeb — https://github.com/omerdeb · https://www.youtube.com/@omerdeb
 
 ## Core Capabilities
 - {st['mcp_tools']} MCP tools (`ToolAnnotations`, `cul_batch`, `cul_tree_page`, `cul_window_move`, `cul_window_resize`, `cul://windows`, `cul://terminals`, `cul://tree/{{ref}}`) over stdio (`mcp>=2` with automatic desktop session env recovery and graceful AT-SPI fallback), {st['cli_cmds']} CLI commands, authenticated HTTP adapter, `.claude-plugin` manifest, and shell skill prompt.

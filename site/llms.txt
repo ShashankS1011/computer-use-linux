@@ -8,7 +8,7 @@
 - Security: https://github.com/omerdeb/computer-use-linux/blob/master/SECURITY.md
 - Contributing: https://github.com/omerdeb/computer-use-linux/blob/master/CONTRIBUTING.md (repository star required before claiming issues or opening external PRs)
 - License: MIT
-- Author: m3lon (m3lonxd) — https://github.com/omerdeb · https://www.youtube.com/@m3lonxd
+- Author: omerdeb — https://github.com/omerdeb · https://www.youtube.com/@omerdeb
 
 ## Core Capabilities
 - 36 MCP tools (`ToolAnnotations`, `cul_batch`, `cul_tree_page`, `cul_window_move`, `cul_window_resize`, `cul://windows`, `cul://terminals`, `cul://tree/{ref}`) over stdio (`mcp>=2` with automatic desktop session env recovery and graceful AT-SPI fallback), 37 CLI commands, authenticated HTTP adapter, `.claude-plugin` manifest, and shell skill prompt.
