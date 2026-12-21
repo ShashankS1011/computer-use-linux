@@ -354,69 +354,72 @@ with tempfile.TemporaryDirectory() as tmp:
                 g._cond.release()
             return 1
 
-    g._on_new_sample(_FakeSink(_FakeSample(0)), 1)
-    check("Grabber boş buffer (imleç-only) atlar", g.current_seq(1) == 0)
-    g._on_new_sample(_FakeSink(_FakeSample(16, pts=55)), 1)
-    check("Grabber geçerli kare sıra numarasını artırır", g.current_seq(1) == 1)
-
-    saved_calls = []
-    g._save = lambda sample, path, crop=None, stream=None: (saved_calls.append(sample), (W, H, STRIDE, "BGRA"))[1]
-    g.pipes[1] = (_FakePipe(), _FakeSink(None))
-
-    # taze kare wait_ms=0 ile hemen döner
-    res_fresh = g.frame_after(os.path.join(tmp, "g1.raw"), after_seq=0, wait_ms=0, stream=FakePortal.streams[0])
-    check("Grabber frame_after taze kareyi döner", res_fresh[1] == 1 and res_fresh[2] is True, str(res_fresh))
-
-    # durağan zaman aşımı hata fırlatmaz, changed=False döner
-    res_timeout = g.frame_after(os.path.join(tmp, "g2.raw"), after_seq=1, wait_ms=20, stream=FakePortal.streams[0])
-    check("Grabber frame_after durağan timeout changed=False", res_timeout[1] == 1 and res_timeout[2] is False, str(res_timeout))
-
-    # teardown bekleyen thread'i anında uyandırır ve set_state sırasında _cond tutulmaz
-    wait_done = {}
-
-    def _waiter():
-        import time as _t
-        t0 = _t.monotonic()
-        try:
-            r = g.frame_after(os.path.join(tmp, "g3.raw"), after_seq=1, wait_ms=5000, stream=FakePortal.streams[0])
-            wait_done["res"] = r
-        except Exception as e:
-            wait_done["err"] = e
-        wait_done["dt"] = _t.monotonic() - t0
-
-    th = threading.Thread(target=_waiter)
-    th.start()
-    import time as _t
-    _t.sleep(0.05)
-    g.stop(1)
-    th.join(timeout=2.0)
-    check("Grabber teardown bekleyeni kilitlenmeden uyandırır",
-          not th.is_alive() and wait_done.get("dt", 99) < 1.0 and lock_free_in_set_state == [True],
-          f"alive={th.is_alive()} dt={wait_done.get('dt')} lock_free={lock_free_in_set_state}")
-
-    # Grabber._start clears stale _latest[node] across pipe restart
     import types as _types
-    g2 = pi.Grabber(FakePortal())
-    g2._latest[1] = (1, 99, 1000, 1.0, object())
-    fake_sink_restart = _FakeSink(None)
-    fake_sink_restart.connect = lambda *_a: None
-    fake_pipe_restart = _FakePipe()
-    fake_pipe_restart.get_by_name = lambda _n: fake_sink_restart
     fake_gst = _types.SimpleNamespace(
         init=lambda _a: None,
         parse_launch=lambda _s: fake_pipe_restart,
         State=_types.SimpleNamespace(PLAYING=4, NULL=1),
         StateChangeReturn=_types.SimpleNamespace(FAILURE=0),
+        FlowReturn=_types.SimpleNamespace(OK=0),
+        MessageType=_types.SimpleNamespace(ERROR=2),
         CLOCK_TIME_NONE=-1,
     )
     fake_gi = _types.SimpleNamespace(require_version=lambda *_a: None)
     fake_gi_repo = _types.SimpleNamespace(Gst=fake_gst, GLib=_types.SimpleNamespace(timeout_add_seconds=lambda *_a: 1))
-    g2.p.sc = _types.SimpleNamespace(OpenPipeWireRemote=lambda *_a: _types.SimpleNamespace(take=lambda: 7))
-    g2.p.dbus = _types.SimpleNamespace(ObjectPath=lambda p: p)
-    g2.p.session = "/s"
+
     with mock.patch.dict(sys.modules, {"gi": fake_gi, "gi.repository": fake_gi_repo}):
+        g._on_new_sample(_FakeSink(_FakeSample(0)), 1)
+        check("Grabber boş buffer (imleç-only) atlar", g.current_seq(1) == 0)
+        g._on_new_sample(_FakeSink(_FakeSample(16, pts=55)), 1)
+        check("Grabber geçerli kare sıra numarasını artırır", g.current_seq(1) == 1)
+
+        saved_calls = []
+        g._save = lambda sample, path, crop=None, stream=None: (saved_calls.append(sample), (W, H, STRIDE, "BGRA"))[1]
+        g.pipes[1] = (_FakePipe(), _FakeSink(None))
+
+        # taze kare wait_ms=0 ile hemen döner
+        res_fresh = g.frame_after(os.path.join(tmp, "g1.raw"), after_seq=0, wait_ms=0, stream=FakePortal.streams[0])
+        check("Grabber frame_after taze kareyi döner", res_fresh[1] == 1 and res_fresh[2] is True, str(res_fresh))
+
+        # durağan zaman aşımı hata fırlatmaz, changed=False döner
+        res_timeout = g.frame_after(os.path.join(tmp, "g2.raw"), after_seq=1, wait_ms=20, stream=FakePortal.streams[0])
+        check("Grabber frame_after durağan timeout changed=False", res_timeout[1] == 1 and res_timeout[2] is False, str(res_timeout))
+
+        # teardown bekleyen thread'i anında uyandırır ve set_state sırasında _cond tutulmaz
+        wait_done = {}
+
+        def _waiter():
+            import time as _t
+            t0 = _t.monotonic()
+            try:
+                r = g.frame_after(os.path.join(tmp, "g3.raw"), after_seq=1, wait_ms=5000, stream=FakePortal.streams[0])
+                wait_done["res"] = r
+            except Exception as e:
+                wait_done["err"] = e
+            wait_done["dt"] = _t.monotonic() - t0
+
+        th = threading.Thread(target=_waiter)
+        th.start()
+        import time as _t
+        _t.sleep(0.05)
+        g.stop(1)
+        th.join(timeout=2.0)
+        check("Grabber teardown bekleyeni kilitlenmeden uyandırır",
+              not th.is_alive() and wait_done.get("dt", 99) < 1.0 and lock_free_in_set_state == [True],
+              f"alive={th.is_alive()} dt={wait_done.get('dt')} lock_free={lock_free_in_set_state}")
+
+        # Grabber._start clears stale _latest[node] across pipe restart
+        g2 = pi.Grabber(FakePortal())
+        g2._latest[1] = (1, 99, 1000, 1.0, object())
+        fake_sink_restart = _FakeSink(None)
+        fake_sink_restart.connect = lambda *_a: None
+        fake_pipe_restart = _FakePipe()
+        fake_pipe_restart.get_by_name = lambda _n: fake_sink_restart
+        g2.p.sc = _types.SimpleNamespace(OpenPipeWireRemote=lambda *_a: _types.SimpleNamespace(take=lambda: 7))
+        g2.p.dbus = _types.SimpleNamespace(ObjectPath=lambda p: p)
+        g2.p.session = "/s"
         g2._start(1)
-    check("Grabber._start yeniden başlatmada eski _latest[node] kaydını temizler", 1 not in g2._latest)
+        check("Grabber._start yeniden başlatmada eski _latest[node] kaydını temizler", 1 not in g2._latest)
 
     # frame_image_ex accepts per-node after_seq dict and returns seqs map
     sent_fa = []
