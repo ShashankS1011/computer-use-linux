@@ -9,7 +9,7 @@ description = "Desktop vision and control for AI agents: windows, real mouse/key
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
-authors = [{ name = "m3lonxd" }]
+authors = [{ name = "omerdeb" }]
 requires-python = ">=3.9"
 keywords = [
     "mcp", "mcp-server", "computer-use", "linux", "wayland",
@@ -35,9 +35,9 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://computeruselinux.vercel.app"
-Repository = "https://github.com/m3lonxd/computer-use-linux"
-Issues = "https://github.com/m3lonxd/computer-use-linux/issues"
-Changelog = "https://github.com/m3lonxd/computer-use-linux/releases"
+Repository = "https://github.com/omerdeb/computer-use-linux"
+Issues = "https://github.com/omerdeb/computer-use-linux/issues"
+Changelog = "https://github.com/omerdeb/computer-use-linux/releases"
 
 [project.optional-dependencies]
 # ekran görüntüsünü pencereye kırpma / küçültme

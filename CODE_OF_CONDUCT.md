@@ -57,9 +57,9 @@ an individual is officially representing the community in public spaces.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported privately to the repository maintainers via [GitHub Security
-Advisories](https://github.com/m3lonxd/computer-use-linux/security/advisories/new)
+Advisories](https://github.com/omerdeb/computer-use-linux/security/advisories/new)
 or directly through the project's maintainer profile at
-[@m3lonxd](https://github.com/m3lonxd). All complaints will be reviewed and
+[@omerdeb](https://github.com/omerdeb). All complaints will be reviewed and
 investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

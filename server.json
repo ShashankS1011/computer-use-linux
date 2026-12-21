@@ -1,12 +1,12 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
-  "name": "io.github.m3lonxd/computer-use-linux",
+  "name": "io.github.omerdeb/computer-use-linux",
   "title": "Computer Use Linux",
   "description": "Desktop vision, accessibility, input, and terminal MCP server for AI agents (Linux/Win/macOS).",
   "version": "0.9.1",
   "websiteUrl": "https://computeruselinux.vercel.app",
   "repository": {
-    "url": "https://github.com/m3lonxd/computer-use-linux",
+    "url": "https://github.com/omerdeb/computer-use-linux",
     "source": "github"
   },
   "packages": [

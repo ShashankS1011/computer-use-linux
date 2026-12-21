@@ -1,4 +1,4 @@
-<!-- mcp-name: io.github.m3lonxd/computer-use-linux -->
+<!-- mcp-name: io.github.omerdeb/computer-use-linux -->
 <div align="center">
   <a href="https://computeruselinux.vercel.app">
     <img src="./site/assets/logo.png" alt="Computer Use Linux" width="124">
@@ -6,12 +6,12 @@
 
   <p align="center"><strong>Your agents, on your real desktop.</strong><br>Give AI agents access to native windows, accessibility trees, open terminals, and parallel cursors. Built on Linux first (KDE, GNOME, Wayland, X11); the same commands run on Windows and macOS.</p>
 
-  <p align="center"><strong><a href="#install">Install</a></strong> · <strong><a href="#how-it-compares">Comparison</a></strong> · <strong><a href="docs/HARNESSES.md">Harness Matrix</a></strong> · <strong><a href="SECURITY.md">Security</a></strong> · <strong><a href="https://github.com/m3lonxd/computer-use-linux/releases/latest">Releases</a></strong> · <strong><a href="https://computeruselinux.vercel.app">Website</a></strong> · <a href="./README.tr.md">Türkçe</a></p>
+  <p align="center"><strong><a href="#install">Install</a></strong> · <strong><a href="#how-it-compares">Comparison</a></strong> · <strong><a href="docs/HARNESSES.md">Harness Matrix</a></strong> · <strong><a href="SECURITY.md">Security</a></strong> · <strong><a href="https://github.com/omerdeb/computer-use-linux/releases/latest">Releases</a></strong> · <strong><a href="https://computeruselinux.vercel.app">Website</a></strong> · <a href="./README.tr.md">Türkçe</a></p>
 
   <p align="center">
-    <a href="https://github.com/m3lonxd/computer-use-linux/stargazers"><img src="https://img.shields.io/github/stars/m3lonxd/computer-use-linux?style=flat-square&color=f2922b" alt="GitHub stars"></a>
-    <a href="https://github.com/m3lonxd/computer-use-linux/releases/latest"><img src="https://img.shields.io/github/v/release/m3lonxd/computer-use-linux?style=flat-square&color=38bdf8" alt="GitHub release"></a>
-    <a href="https://github.com/m3lonxd/computer-use-linux/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/m3lonxd/computer-use-linux/ci.yml?branch=master&style=flat-square&label=tests" alt="Tests"></a>
+    <a href="https://github.com/omerdeb/computer-use-linux/stargazers"><img src="https://img.shields.io/github/stars/m3lonxd/computer-use-linux?style=flat-square&color=f2922b" alt="GitHub stars"></a>
+    <a href="https://github.com/omerdeb/computer-use-linux/releases/latest"><img src="https://img.shields.io/github/v/release/m3lonxd/computer-use-linux?style=flat-square&color=38bdf8" alt="GitHub release"></a>
+    <a href="https://github.com/omerdeb/computer-use-linux/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/m3lonxd/computer-use-linux/ci.yml?branch=master&style=flat-square&label=tests" alt="Tests"></a>
     <a href="#platform-support"><img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-0c0f14?style=flat-square" alt="Platform: Linux | Windows | macOS"></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8f8a7f?style=flat-square" alt="License: MIT"></a>
   </p>
@@ -62,7 +62,7 @@ Keep using your shell for everything a shell can do. Use `cul` where a shell sto
 **Linux**
 
 ```bash
-git clone https://github.com/m3lonxd/computer-use-linux
+git clone https://github.com/omerdeb/computer-use-linux
 cd computer-use-linux
 ./install.sh                    # installs wrappers under ~/bin (plus cul alias) and checks packages
 computer-use-linux setup        # enables accessibility; check "Allow restoring…" → Share in the Wayland prompt
@@ -74,7 +74,7 @@ If you install with `pipx`, keep system packages visible so `python3-dbus` and `
 **Windows (PowerShell, Python 3.9+)**
 
 ```powershell
-git clone https://github.com/m3lonxd/computer-use-linux
+git clone https://github.com/omerdeb/computer-use-linux
 cd computer-use-linux
 py -m pip install .[all]        # installs comtypes (UI Automation), pillow, and mcp
 computer-use-linux caps
@@ -83,7 +83,7 @@ computer-use-linux caps
 **macOS (Python 3.9+)**
 
 ```bash
-git clone https://github.com/m3lonxd/computer-use-linux
+git clone https://github.com/omerdeb/computer-use-linux
 cd computer-use-linux
 python3 -m pip install '.[all]'
 computer-use-linux setup        # triggers Accessibility and Screen Recording prompts once
@@ -239,7 +239,7 @@ Non-loopback bindings require a token of at least 24 characters (compared in con
 | [`core/computer_use_linux/terminals.py`](core/computer_use_linux/terminals.py) | Live desktop terminal drivers (Konsole, `tmux`, `kitty`, `wezterm`, `screen`) |
 | [`core/computer_use_linux/agent_cursor.py`](core/computer_use_linux/agent_cursor.py) | Cross-OS click-through cursor daemon + `xcursor.py`, `wincursor.py`, `maccursor.py` |
 | [`adapters/`](adapters) | CLI (+ warm daemon), MCP (`stdio`), zero-dependency HTTP server, agent loop, skill |
-| [`gnome-shell-extension/`](gnome-shell-extension) | Bundled GNOME Shell extension (`computer-use-linux@m3lonxd`) |
+| [`gnome-shell-extension/`](gnome-shell-extension) | Bundled GNOME Shell extension (`computer-use-linux@omerdeb`) |
 | [`tests/`](tests) | Isolated desktop sandboxes, unit tests, and latency benchmarks |
 
 ```bash
@@ -253,16 +253,16 @@ Input-injection suites run inside isolated sandboxes (`tests/sandbox.sh` with se
 ## Resources & contributing
 
 - **Docs:** [Website](https://computeruselinux.vercel.app/) · [System dependencies](docs/DEPENDENCIES.md) · [Harness matrix](docs/HARNESSES.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Türkçe README](README.tr.md)
-- **Contributing:** Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), visit the [Start Contributing discussion](https://github.com/m3lonxd/computer-use-linux/discussions/93), or browse [`good first issue`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/m3lonxd/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). Contributions are welcome — no star is required to open an issue or PR (starring is always appreciated!).
+- **Contributing:** Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), visit the [Start Contributing discussion](https://github.com/omerdeb/computer-use-linux/discussions/93), or browse [`good first issue`](https://github.com/omerdeb/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/omerdeb/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). Contributions are welcome — no star is required to open an issue or PR (starring is always appreciated!).
 - **Security:** Report vulnerabilities privately per [SECURITY.md](SECURITY.md).
 - **Third-party notices:** See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — input lease and snapshot ref ideas were adapted from [`vercel-labs/agent-desktop`](https://github.com/vercel-labs/agent-desktop) (Apache-2.0), and additional compositor, terminal, AT-SPI hardening, and background-input drivers were adapted from [`agent-sh/computer-use-linux`](https://github.com/agent-sh/computer-use-linux) (MIT).
-- **More by m3lon:** [Zen Browser Lite](https://github.com/m3lonxd/zen-browser-lite) ([site](https://zenbrowserlite.vercel.app)) · [NexGuard](https://github.com/m3lonxd/nexguard) ([site](https://nexguard.duckdns.org)) · [MAD68 HE Studio](https://github.com/m3lonxd/mad68-linux) · [Colab LLM Launcher](https://github.com/m3lonxd/colab-llm-launcher) · [YouTube](https://www.youtube.com/@m3lonxd)
-- **License:** [MIT](LICENSE) · Maintained by [m3lon](https://github.com/m3lonxd)
+- **More by m3lon:** [Zen Browser Lite](https://github.com/omerdeb/zen-browser-lite) ([site](https://zenbrowserlite.vercel.app)) · [NexGuard](https://github.com/omerdeb/nexguard) ([site](https://nexguard.duckdns.org)) · [MAD68 HE Studio](https://github.com/omerdeb/mad68-linux) · [Colab LLM Launcher](https://github.com/omerdeb/colab-llm-launcher) · [YouTube](https://www.youtube.com/@m3lonxd)
+- **License:** [MIT](LICENSE) · Maintained by [m3lon](https://github.com/omerdeb)
 
 ### Contributors
 
-Most `good first issue`s run 100% headless (no desktop session needed) and take under 5 minutes — [start here](https://github.com/m3lonxd/computer-use-linux/discussions/93).
+Most `good first issue`s run 100% headless (no desktop session needed) and take under 5 minutes — [start here](https://github.com/omerdeb/computer-use-linux/discussions/93).
 
-<a href="https://github.com/m3lonxd/computer-use-linux/graphs/contributors">
+<a href="https://github.com/omerdeb/computer-use-linux/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=m3lonxd/computer-use-linux" alt="Contributors to computer-use-linux" />
 </a>
