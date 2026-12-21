@@ -2,21 +2,13 @@
 
 Thank you for contributing to Computer Use Linux. All pull requests target the `master` branch.
 
-## Before You Contribute (Star Requirement)
-
-Before requesting assignment on an issue or opening a pull request, please **star this repository** on GitHub.
-
-- **Claiming an issue:** Issue claims are verified against repository stargazers before assignment. Star the repo first, then comment on the issue with a brief summary of your approach.
-- **Pull requests:** External pull requests are automatically checked by [`.github/workflows/star-check.yml`](.github/workflows/star-check.yml) (`star-check`).
-
 ## Your First PR in 5 Minutes (No Desktop Needed)
 
 Most `good first issue`s run **100% headless** — you do not need a Linux desktop, Wayland compositor, X11, Windows, or macOS to contribute. Start with the live onboarding thread in [GitHub Discussions #93](https://github.com/omerdeb/computer-use-linux/discussions/93):
 
-1. **Star this repository** on GitHub (`star-check` verifies external PRs automatically).
-2. **Pick an unassigned [`good first issue`](https://github.com/omerdeb/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)** (check assignees and comments to avoid duplicate PRs) and leave a brief 1–2 sentence comment explaining your approach.
-3. **Run only the relevant headless test file locally** using `env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS python tests/<test>.py` (see [Running Headless Tests](#running-headless-tests) below).
-4. **Open a focused PR targeting `master`** (not `main`) and include `Fixes #<num>` in the description.
+1. **Pick an unassigned [`good first issue`](https://github.com/omerdeb/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)** (check assignees and comments to avoid duplicate PRs) and leave a brief 1–2 sentence comment explaining your approach.
+2. **Run only the relevant headless test file locally** using `env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS python tests/<test>.py` (see [Running Headless Tests](#running-headless-tests) below).
+3. **Open a focused PR targeting `master`** (not `main`) and include `Fixes #<num>` in the description.
 
 ## Development Setup
 
@@ -112,7 +104,6 @@ Keep platform and accessibility logic inside `core/computer_use_linux/` and keep
 
 ## Pull Request Standards
 
-- **Star requirement:** External pull requests must come from an account that has starred this repository ([`.github/workflows/star-check.yml`](.github/workflows/star-check.yml)).
 - **Target branch:** Open all PRs against `master` (not `main`).
 - **Focused, atomic changes:** Keep each PR scoped to a single bug fix, feature, or documentation update.
 - **Regression tests:** Add or update unit/logic tests under `tests/` for every behavioral fix or new feature, and verify all affected headless test scripts pass.

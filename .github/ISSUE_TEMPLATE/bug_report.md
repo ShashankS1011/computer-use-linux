@@ -5,9 +5,6 @@ title: "[fix]: "
 labels: bug
 ---
 
-> [!NOTE]
-> **Contributors:** If you plan to claim or work on this issue (or open a PR), please **star this repository first** — see [`CONTRIBUTING.md`](../../CONTRIBUTING.md#before-you-contribute-star-requirement).
-
 > [!CAUTION]
 > Do **not** disclose security vulnerabilities in public issues. Follow [`SECURITY.md`](../../SECURITY.md) instead.
 

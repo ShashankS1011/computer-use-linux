@@ -241,7 +241,7 @@ Girdi enjeksiyonu testleri gerçek masaüstüne ve farene dokunmayan izole ortam
 - **Güvenlik:** Güvenlik açıklarını [SECURITY.md](SECURITY.md) üzerinden gizlice bildir.
 - **Üçüncü parti bildirimleri:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — girdi kirası ve anlık görüntü ref fikirleri [`vercel-labs/agent-desktop`](https://github.com/vercel-labs/agent-desktop) (Apache-2.0) projesinden; ek compositor, terminal, AT-SPI sertleştirmesi ve arka plan girdi kanalları [`agent-sh/computer-use-linux`](https://github.com/agent-sh/computer-use-linux) (MIT) projesinden uyarlanmıştır.
 - **omerdeb'in diğer projeleri:** [Zen Browser Lite](https://github.com/omerdeb/zen-browser-lite) ([site](https://zenbrowserlite.vercel.app)) · [NexGuard](https://github.com/omerdeb/nexguard) ([site](https://nexguard.duckdns.org)) · [MAD68 HE Studio](https://github.com/omerdeb/mad68-linux) · [Colab LLM Launcher](https://github.com/omerdeb/colab-llm-launcher) · [YouTube](https://www.youtube.com/@omerdeb)
-- **Lisans:** [MIT](LICENSE) · Geliştiren: [m3lon](https://github.com/omerdeb)
+- **Lisans:** [MIT](LICENSE) · Geliştiren: [omerdeb](https://github.com/omerdeb)
 
 ### Katkıda Bulunanlar
 

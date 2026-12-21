@@ -257,7 +257,7 @@ Input-injection suites run inside isolated sandboxes (`tests/sandbox.sh` with se
 - **Security:** Report vulnerabilities privately per [SECURITY.md](SECURITY.md).
 - **Third-party notices:** See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — input lease and snapshot ref ideas were adapted from [`vercel-labs/agent-desktop`](https://github.com/vercel-labs/agent-desktop) (Apache-2.0), and additional compositor, terminal, AT-SPI hardening, and background-input drivers were adapted from [`agent-sh/computer-use-linux`](https://github.com/agent-sh/computer-use-linux) (MIT).
 - **More by omerdeb:** [Zen Browser Lite](https://github.com/omerdeb/zen-browser-lite) ([site](https://zenbrowserlite.vercel.app)) · [NexGuard](https://github.com/omerdeb/nexguard) ([site](https://nexguard.duckdns.org)) · [MAD68 HE Studio](https://github.com/omerdeb/mad68-linux) · [Colab LLM Launcher](https://github.com/omerdeb/colab-llm-launcher) · [YouTube](https://www.youtube.com/@omerdeb)
-- **License:** [MIT](LICENSE) · Maintained by [m3lon](https://github.com/omerdeb)
+- **License:** [MIT](LICENSE) · Maintained by [omerdeb](https://github.com/omerdeb)
 
 ### Contributors
 
