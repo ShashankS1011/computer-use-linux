@@ -1,0 +1,20 @@
+language: "en-US"
+reviews:
+  profile: "chill"
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "core/computer_use_linux/__init__.py"
+      instructions: >
+        Ensure PEP 562 lazy imports (`_LAZY` / `__getattr__`) are preserved so helper daemons
+        do not eagerly import the heavy desktop/snapshot stack.
+    - path: "{pyproject.toml,server.json,core/computer_use_linux/__init__.py}"
+      instructions: >
+        Verify the package version stays synchronized across `pyproject.toml`,
+        `core/computer_use_linux/__init__.py` (`__version__`), and `server.json`
+        (`version` and `packages[0].version`). Also keep `server.json` `description` <= 100 chars.
+    - path: "tests/**"
+      instructions: >
+        Verify tests registered in `.github/workflows/ci.yml` run headless without
+        `DISPLAY`, `WAYLAND_DISPLAY`, or `DBUS_SESSION_BUS_ADDRESS` (mock `gi` or desktop deps as needed).

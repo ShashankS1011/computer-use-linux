@@ -3,6 +3,9 @@ name: Star Gate
 on:
   pull_request_target:
     types: [opened, reopened, synchronize]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
   watch:
     types: [started]
   workflow_dispatch:
@@ -200,6 +203,8 @@ jobs:
                   handle_pr(REPO, PR_NUMBER, PR_AUTHOR, PR_HEAD_SHA)
               elif EVENT == "watch":
                   handle_watch(REPO, ACTOR)
+              elif EVENT == "workflow_run":
+                  handle_all_open_prs(REPO)
               elif EVENT == "workflow_dispatch":
                   handle_all_open_prs(REPO)
 

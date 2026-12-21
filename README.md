@@ -6,12 +6,13 @@
 
   <p align="center"><strong>Your agents, on your real desktop.</strong><br>Give AI agents access to native windows, accessibility trees, open terminals, and parallel cursors. Built on Linux first (KDE, GNOME, Wayland, X11); the same commands run on Windows and macOS.</p>
 
-  <p align="center"><strong><a href="#install">Install</a></strong> · <strong><a href="https://computeruselinux.vercel.app">Website</a></strong> · <a href="./README.tr.md">Türkçe</a></p>
+  <p align="center"><strong><a href="#install">Install</a></strong> · <strong><a href="#how-it-compares">Comparison</a></strong> · <strong><a href="docs/HARNESSES.md">Harness Matrix</a></strong> · <strong><a href="SECURITY.md">Security</a></strong> · <strong><a href="https://github.com/m3lonxd/computer-use-linux/releases/latest">Releases</a></strong> · <strong><a href="https://computeruselinux.vercel.app">Website</a></strong> · <a href="./README.tr.md">Türkçe</a></p>
 
   <p align="center">
     <a href="https://github.com/m3lonxd/computer-use-linux/stargazers"><img src="https://img.shields.io/github/stars/m3lonxd/computer-use-linux?style=flat-square&color=f2922b" alt="GitHub stars"></a>
     <a href="https://github.com/m3lonxd/computer-use-linux/releases/latest"><img src="https://img.shields.io/github/v/release/m3lonxd/computer-use-linux?style=flat-square&color=38bdf8" alt="GitHub release"></a>
     <a href="https://github.com/m3lonxd/computer-use-linux/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/m3lonxd/computer-use-linux/ci.yml?branch=master&style=flat-square&label=tests" alt="Tests"></a>
+    <a href="#platform-support"><img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-0c0f14?style=flat-square" alt="Platform: Linux | Windows | macOS"></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8f8a7f?style=flat-square" alt="License: MIT"></a>
   </p>
 </div>
@@ -180,6 +181,20 @@ deploy/install-service.sh --uninstall
 Non-loopback bindings require a token of at least 24 characters (compared in constant time), payloads above 4 MB return `400`, browser `Origin`/cross-site requests are rejected, and tokenless local mode enforces a local `Host` header against DNS rebinding.
 
 </details>
+
+---
+
+## How it compares
+
+| Capability | **Computer Use Linux** | Anthropic Computer Use (Docker) | PyAutoGUI / `xdotool` | Playwright MCP |
+| :--- | :---: | :---: | :---: | :---: |
+| Real local desktop (vs isolated container) | ✅ Native | ❌ Container only | ✅ Native | ❌ Browser only |
+| Accessibility tree refs (`@sid:eN`, 3 ms) | ✅ AT-SPI / UIA / AX | ❌ Pixels only | ❌ Pixels / coords only | ⚠️ DOM only |
+| Screenshot speed | ✅ ~0.1 s (PipeWire stream) | ⚠️ ~1–2 s | ⚠️ Tool-dependent | ⚠️ Page capture |
+| Live open terminal control (`tmux`, Konsole, kitty) | ✅ Built-in | ❌ Separate shell | ❌ Manual typing | ❌ None |
+| Parallel agents + isolated cursors / input lease | ✅ Built-in (`--agent`) | ❌ Single session | ❌ Collides on mouse | ⚠️ Separate tabs |
+| Wayland support (KDE, GNOME, Sway, Hyprland, niri) | ✅ Portal / ext / IPC | ❌ X11 (`Xvfb`) only | ⚠️ X11-focused | N/A |
+| Interfaces | MCP · CLI · HTTP · Python | Reference API loop | Python / CLI | MCP |
 
 ---
 

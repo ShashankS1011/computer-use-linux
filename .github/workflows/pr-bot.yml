@@ -1,0 +1,178 @@
+name: PR Bot
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: pr-bot-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  label-and-welcome:
+    name: Label PRs and post contributor checklist
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Auto-label open PRs and welcome contributors
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          TOKEN = os.environ["GITHUB_TOKEN"]
+          REPO = os.environ["GITHUB_REPOSITORY"]
+          OWNER = REPO.split("/", 1)[0].lower()
+          API_BASE = "https://api.github.com"
+          MARKER = "<!-- cul-pr-bot -->"
+
+          AREA_LABELS = {
+              "area:core": ("0e8a16", "Changes under core/"),
+              "area:adapters": ("1d76db", "Changes under adapters/"),
+              "area:mcp": ("5319e7", "Changes to the MCP server adapter"),
+              "area:tests": ("fbca04", "Test suites and sandboxes"),
+              "area:ci": ("0052cc", "GitHub Actions workflows and automation"),
+              "area:site": ("c2e0c6", "Landing page and static site files"),
+              "documentation": ("0075ca", "Improvements or additions to documentation"),
+          }
+
+
+          def gh_request(method, path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode("utf-8")
+              headers = {
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "cul-pr-bot",
+                  "Authorization": f"Bearer {TOKEN}",
+              }
+              if data is not None:
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(
+                  f"{API_BASE}{path}",
+                  data=data,
+                  method=method,
+                  headers=headers,
+              )
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  raw = resp.read().decode("utf-8")
+                  return json.loads(raw) if raw else None
+
+
+          def get_paginated(path):
+              items = []
+              page = 1
+              sep = "&" if "?" in path else "?"
+              while True:
+                  batch = gh_request("GET", f"{path}{sep}per_page=100&page={page}") or []
+                  items.extend(batch)
+                  if len(batch) < 100:
+                      break
+                  page += 1
+              return items
+
+
+          def ensure_labels():
+              existing = {lbl["name"] for lbl in get_paginated(f"/repos/{REPO}/labels")}
+              for name, (color, description) in AREA_LABELS.items():
+                  if name in existing:
+                      continue
+                  try:
+                      gh_request(
+                          "POST",
+                          f"/repos/{REPO}/labels",
+                          {"name": name, "color": color, "description": description},
+                      )
+                      existing.add(name)
+                  except urllib.error.HTTPError as exc:
+                      if exc.code != 422:
+                          raise
+
+
+          def detect_labels(files):
+              matched = set()
+              for entry in files:
+                  paths = [entry.get("filename") or ""]
+                  if entry.get("previous_filename"):
+                      paths.append(entry["previous_filename"])
+                  for path in paths:
+                      if path.startswith("core/"):
+                          matched.add("area:core")
+                      if path.startswith("adapters/mcp/"):
+                          matched.add("area:mcp")
+                          matched.add("area:adapters")
+                      elif path.startswith("adapters/"):
+                          matched.add("area:adapters")
+                      if path.startswith("tests/"):
+                          matched.add("area:tests")
+                      if path.startswith(".github/"):
+                          matched.add("area:ci")
+                      if path.startswith("site/"):
+                          matched.add("area:site")
+                      if path.startswith("docs/") or path.lower().endswith(".md"):
+                          matched.add("documentation")
+              return sorted(matched)
+
+
+          def has_bot_comment(pr_num):
+              comments = get_paginated(f"/repos/{REPO}/issues/{pr_num}/comments")
+              return any(MARKER in (c.get("body") or "") for c in comments)
+
+
+          def welcome_body(author, labels):
+              label_line = ", ".join(f"`{lbl}`" for lbl in labels) if labels else "none detected"
+              return (
+                  f"{MARKER}\n"
+                  f"Thanks for contributing, @{author}!\n\n"
+                  f"**Detected areas:** {label_line}\n\n"
+                  "Quick review checklist:\n"
+                  "- [ ] Headless check passes locally:\n"
+                  "  ```bash\n"
+                  "  env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS python tests/test_smoke.py\n"
+                  "  ```\n"
+                  "- [ ] PEP 562 lazy imports in `core/computer_use_linux/__init__.py` are preserved\n"
+                  "- [ ] Changes follow [CONTRIBUTING.md](CONTRIBUTING.md) and stay focused on one issue\n"
+              )
+
+
+          def main():
+              ensure_labels()
+              pulls = get_paginated(f"/repos/{REPO}/pulls?state=open")
+              for pr in pulls:
+                  pr_num = pr["number"]
+                  author = (pr.get("user") or {}).get("login") or ""
+                  files = get_paginated(f"/repos/{REPO}/pulls/{pr_num}/files")
+                  detected = detect_labels(files)
+                  current = {lbl["name"] for lbl in (pr.get("labels") or [])}
+                  to_add = [lbl for lbl in detected if lbl not in current]
+                  if to_add:
+                      gh_request(
+                          "POST",
+                          f"/repos/{REPO}/issues/{pr_num}/labels",
+                          {"labels": to_add},
+                      )
+                  if not author or author.lower() == OWNER or author.endswith("[bot]"):
+                      continue
+                  if not has_bot_comment(pr_num):
+                      gh_request(
+                          "POST",
+                          f"/repos/{REPO}/issues/{pr_num}/comments",
+                          {"body": welcome_body(author, detected)},
+                      )
+
+
+          if __name__ == "__main__":
+              main()
+          PY

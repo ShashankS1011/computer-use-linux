@@ -1,0 +1,28 @@
+name: Stale PRs
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  pull-requests: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v9
+        with:
+          days-before-issue-stale: -1
+          days-before-issue-close: -1
+          days-before-pr-stale: 21
+          days-before-pr-close: 14
+          stale-pr-label: "stale"
+          stale-pr-message: >
+            This pull request has been inactive for 21 days. Please leave a comment or push an update
+            if you are still working on it — otherwise it will be closed in 14 days to keep the queue clean.
+          close-pr-message: >
+            Closing this pull request due to inactivity. Feel free to reopen it or open a new PR when ready!
+          exempt-pr-labels: "pinned,help wanted,good first issue"
+          remove-stale-when-updated: true
