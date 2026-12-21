@@ -40,7 +40,7 @@ Background daemons and IPC helpers isolate sockets and state per user account:
 Please **do not** report security vulnerabilities through public GitHub issues, pull requests, or discussions.
 
 1. Open a private security report via **GitHub Security Advisories**:
-   <https://github.com/m3lonxd/computer-use-linux/security/advisories/new>
+   <https://github.com/omerdeb/computer-use-linux/security/advisories/new>
    (Repository **Security** tab -> **Advisories** -> **Report a vulnerability**).
 2. Include as much detail as possible:
    - Affected module or adapter (`core/`, `adapters/cli`, `adapters/http`, `adapters/mcp`, `deploy/`).

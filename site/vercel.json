@@ -44,7 +44,7 @@
   "redirects": [
     {
       "source": "/github",
-      "destination": "https://github.com/m3lonxd/computer-use-linux",
+      "destination": "https://github.com/omerdeb/computer-use-linux",
       "permanent": false
     }
   ]

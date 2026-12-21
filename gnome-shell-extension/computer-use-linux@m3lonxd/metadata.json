@@ -2,7 +2,7 @@
   "uuid": "computer-use-linux@m3lonxd",
   "name": "Computer Use Linux Window Control",
   "description": "Local GNOME Shell window listing, activation, move/resize, and monitor layout for Computer Use Linux.",
-  "url": "https://github.com/m3lonxd/computer-use-linux",
+  "url": "https://github.com/omerdeb/computer-use-linux",
   "shell-version": [
     "45",
     "46",

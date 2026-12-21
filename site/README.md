@@ -1,7 +1,7 @@
 # Computer Use Linux — tanıtım sitesi
 
 Statik site (framework yok), iki dilli: `/` (EN) ve `/tr/` (TR). Komut `computer-use-linux`,
-depo `m3lonxd/computer-use-linux`.
+depo `omerdeb/computer-use-linux`.
 
 ## Yapı
 ```

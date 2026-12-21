@@ -3,11 +3,11 @@
   "version": "0.8.0",
   "description": "See and control this desktop (Linux KDE/GNOME/Hyprland/Sway/niri/labwc/i3/X11, Windows, macOS) and open terminals (Konsole, tmux, kitty, wezterm, screen) over MCP and CLI.",
   "author": {
-    "name": "m3lonxd",
-    "url": "https://github.com/m3lonxd"
+    "name": "omerdeb",
+    "url": "https://github.com/omerdeb"
   },
   "license": "MIT",
-  "repository": "https://github.com/m3lonxd/computer-use-linux",
+  "repository": "https://github.com/omerdeb/computer-use-linux",
   "skills": [
     "adapters/skill"
   ],

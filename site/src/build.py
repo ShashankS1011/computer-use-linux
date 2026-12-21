@@ -39,7 +39,7 @@ ROOT = os.path.dirname(SITE)
 CONTACT_LABEL = "GitHub Issues"
 
 
-REPO_URL = "https://github.com/m3lonxd/computer-use-linux"
+REPO_URL = "https://github.com/omerdeb/computer-use-linux"
 CONTACT_URL = f"{REPO_URL}/issues"
 
 def read(rel: str) -> str:
@@ -984,9 +984,9 @@ def render(lang: str, st: dict[str, int]) -> str:
     vals["plat_matrix"] = plat_matrix(lang, t)
     vals["wine_result"] = WINE_RESULT
     vals["repo_url"] = REPO_URL
-    person_id = "https://github.com/m3lonxd#person"
+    person_id = "https://github.com/omerdeb#person"
     same_as = [
-        "https://github.com/m3lonxd",
+        "https://github.com/omerdeb",
         "https://www.youtube.com/@m3lonxd",
         "https://x.com/m3lonxdx",
         "https://kick.com/m3lonxd",
@@ -1000,7 +1000,7 @@ def render(lang: str, st: dict[str, int]) -> str:
             "@id": person_id,
             "name": "m3lon",
             "alternateName": ["m3lonxd"],
-            "url": "https://github.com/m3lonxd",
+            "url": "https://github.com/omerdeb",
             "sameAs": same_as,
         },
         {
@@ -1119,7 +1119,7 @@ def main() -> int:
 - Security: {REPO_URL}/blob/master/SECURITY.md
 - Contributing: {REPO_URL}/blob/master/CONTRIBUTING.md (repository star required before claiming issues or opening external PRs)
 - License: MIT
-- Author: m3lon (m3lonxd) — https://github.com/m3lonxd · https://www.youtube.com/@m3lonxd
+- Author: m3lon (m3lonxd) — https://github.com/omerdeb · https://www.youtube.com/@m3lonxd
 
 ## Core Capabilities
 - {st['mcp_tools']} MCP tools (`ToolAnnotations`, `cul_batch`, `cul_tree_page`, `cul_window_move`, `cul_window_resize`, `cul://windows`, `cul://terminals`, `cul://tree/{{ref}}`) over stdio (`mcp>=2` with automatic desktop session env recovery and graceful AT-SPI fallback), {st['cli_cmds']} CLI commands, authenticated HTTP adapter, `.claude-plugin` manifest, and shell skill prompt.
