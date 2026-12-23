@@ -38,6 +38,26 @@ Hiçbiri diğerine bağımlı değildir — biri çalışmıyorsa diğeri devred
 ```
 Yolu kendi sisteminden al: `command -v computer-use-linux-mcp` (MCP istemcileri `~`'yi açmaz).
 
+**VS Code** (`.vscode/mcp.json` proje kökünde):
+```json
+{ "servers": { "computer-use-linux": { "type": "stdio", "command": "/home/KULLANICI/bin/computer-use-linux-mcp" } } }
+```
+
+**Windsurf** (`~/.codeium/windsurf/mcp_config.json`):
+```json
+{ "mcpServers": { "computer-use-linux": { "command": "/home/KULLANICI/bin/computer-use-linux-mcp" } } }
+```
+
+**Cline / Roo Code** (Cline: MCP Servers → Configure → `cline_mcp_settings.json`; Roo Code: `.roo/mcp.json`):
+```json
+{ "mcpServers": { "computer-use-linux": { "command": "/home/KULLANICI/bin/computer-use-linux-mcp", "disabled": false } } }
+```
+
+**Gemini CLI** (`~/.gemini/settings.json`):
+```json
+{ "mcpServers": { "computer-use-linux": { "command": "/home/KULLANICI/bin/computer-use-linux-mcp" } } }
+```
+
 ## Skill kurulumu (Claude Code / Claude Desktop skills)
 
 ```bash
@@ -85,6 +105,11 @@ durur. Böylece **tool-calling desteği olmayan modeller bile ajan olur.**
 | `CUL_SETTLE` | `--after` öncesi arayüzün durulma beklemesi, sn (varsayılan 0.15) |
 | `CUL_TREE_NODES` / `CUL_TREE_MS` | ağaç okuma bütçesi (varsayılan 5000 düğüm / 10000 ms) |
 | `CUL_KWIN_WATCH` | `0`: uzun ömürlü süreçte KWin kalıcı izleyicisini kapat |
+| `CUL_LEASE_TIMEOUT` | Başka bir ajanın tuttuğu fiziksel girdi kilidini bekleme süresi, sn (varsayılan 15; `0` = tek deneme, bekleme yok) |
+| `CUL_DEVTOOLS` | Tarayıcı sekmelerine arka plan klavye girdisi için DevTools portu (veya bir `DevToolsActivePort` dosyasının mutlak yolu); varsayılan tanımsız |
+| `CUL_SERVICE_TIMEOUT` | CLI'nin arka plan servisinin yanıtını bekleme süresi, sn; sonra hata verir (varsayılan 600) |
+| `CUL_UIA_TLB` | Wine altında Windows UIA arka ucu için UIAutomation tür kitaplığı (`.tlb`) yolu; varsayılan System32'deki `UIAutomationCore.dll` |
+| `CUL_HTTP_FROM_SHOT` | `1`: HTTP adaptörü koordinatları varsayılan olarak son ekran görüntüsünün pikselleri sayar (`--from-shot-default` ile aynı; varsayılan `0` = ekran pikselleri). İsteğin kendi `from_screenshot` değeri her zaman geçerlidir |
 
 ## Sorun giderme
 

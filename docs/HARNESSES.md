@@ -38,6 +38,26 @@ None depends on the others — if one path is unavailable, another steps in.
 ```
 Find the exact path on your machine with `command -v computer-use-linux-mcp` (MCP clients do not expand `~`).
 
+**VS Code** (`.vscode/mcp.json` at project root):
+```json
+{ "servers": { "computer-use-linux": { "type": "stdio", "command": "/home/USER/bin/computer-use-linux-mcp" } } }
+```
+
+**Windsurf** (`~/.codeium/windsurf/mcp_config.json`):
+```json
+{ "mcpServers": { "computer-use-linux": { "command": "/home/USER/bin/computer-use-linux-mcp" } } }
+```
+
+**Cline / Roo Code** (Cline: MCP Servers → Configure → `cline_mcp_settings.json`; Roo Code: `.roo/mcp.json`):
+```json
+{ "mcpServers": { "computer-use-linux": { "command": "/home/USER/bin/computer-use-linux-mcp", "disabled": false } } }
+```
+
+**Gemini CLI** (`~/.gemini/settings.json`):
+```json
+{ "mcpServers": { "computer-use-linux": { "command": "/home/USER/bin/computer-use-linux-mcp" } } }
+```
+
 ## Skill setup (Claude Code / Claude Desktop skills)
 
 ```bash
@@ -85,6 +105,11 @@ plain); the wrapper runs the first command, feeds the result back to the model, 
 | `CUL_SETTLE` | UI settle delay before `--after` in seconds (default 0.15) |
 | `CUL_TREE_NODES` / `CUL_TREE_MS` | Tree read budget (default 5000 nodes / 10000 ms) |
 | `CUL_KWIN_WATCH` | `0`: disable KWin persistent watcher in long-lived processes |
+| `CUL_LEASE_TIMEOUT` | Seconds to wait for the physical input lease held by another agent before failing (default 15; `0` = single try, no wait) |
+| `CUL_DEVTOOLS` | Browser DevTools port (or absolute path to a `DevToolsActivePort` file) for background keyboard input to browser tabs; unset by default |
+| `CUL_SERVICE_TIMEOUT` | Seconds the CLI waits for the background service to answer before reporting an error (default 600) |
+| `CUL_UIA_TLB` | Path to a UIAutomation type library (`.tlb`) for the Windows UIA backend under Wine; default is `UIAutomationCore.dll` in System32 |
+| `CUL_HTTP_FROM_SHOT` | `1`: HTTP adapter treats coordinates as pixels of the last screenshot by default (same as `--from-shot-default`; default `0` = screen pixels). A request's own `from_screenshot` always wins |
 
 ## Troubleshooting
 
