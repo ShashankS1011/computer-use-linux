@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Release asset publishing (`dist/*.whl`, `dist/*.tar.gz`, `SHA256SUMS.txt`) with SLSA Build Provenance attestations (`actions/attest-build-provenance@v2`).
 
 ### Changed
+- Migrated repository owner from `https://github.com/m3lonxd/computer-use-linux` to `https://github.com/omerdeb/computer-use-linux` (Official MCP Registry: `io.github.omerdeb/computer-use-linux`).
 - Bumped package version from `0.9.0` to `0.9.1` across `pyproject.toml`, `core/computer_use_linux/__init__.py`, and `server.json` for PyPI and MCP Registry release.
 - Shortened `server.json` `description` to comply with the Official MCP Registry 100-character limit.
 - Added `workflow_run` fallback to `star-check.yml` and made starring optional (non-blocking) for external PRs.
