@@ -87,6 +87,8 @@ tests/run_all.sh
 
 ## Architecture & Package Layout
 
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for a diagram, a module map and how the headless tests work.
+
 `pyproject.toml` maps `core/computer_use_linux` to the `computer_use_linux` package and `adapters/` to `computer_use_linux_adapters`:
 
 - **`core/computer_use_linux/`** — Shared desktop automation core (transport-agnostic):
