@@ -90,7 +90,7 @@ computer-use-linux setup        # triggers Accessibility and Screen Recording pr
 computer-use-linux caps
 ```
 
-**Your first result:** run `cul observe` to list open windows, read an interactive UI tree with `cul tree --window win:{…} -i`, and press a button by snapshot ref (`cul click @s…:eN`) without moving your physical mouse.
+**Your first result:** run `cul observe` to list open windows, read an interactive UI tree with `cul tree --window win:{…} -i`, and press a button by snapshot ref (`cul click @s…:eN`) without moving your physical mouse. For Tab completion, see [shell completions](docs/SHELL_COMPLETIONS.md).
 
 **[System dependencies](docs/DEPENDENCIES.md)** | **[Harness matrix](docs/HARNESSES.md)** | **[MCP tools](docs/MCP_TOOLS.md)** | **[Agent skill](adapters/skill/computer-use-linux.md)**
 
