@@ -7,6 +7,7 @@ yanlış prototip = çöken çağrı). Gerçek AppKit davranışı (pencerenin
 görünmesi, tıklamaların geçmesi) burada doğrulanamaz.
 """
 import ctypes
+import ctypes.util
 import os
 import sys
 from unittest import mock
@@ -150,32 +151,25 @@ check("geometri alan adları ve sırası",
 
 with mock.patch.object(mc.sys, "platform", "linux"):
     ok, why = mc.available()
-check("available() macOS dışında nedeni söyler", ok is False and "linux" in why, why)
+check("available() macOS dışında nedeni söyler", (ok, why) == (False, "macOS değil"), why)
 with mock.patch.object(mc.sys, "platform", "darwin"), \
-        mock.patch.object(mc, "ObjC", FakeObjC), mock.patch.object(mc, "CoreGraphics", FakeCG):
+        mock.patch.object(ctypes.util, "find_library", lambda name: "libobjc.dylib"), \
+        mock.patch.object(mc.os.path, "exists", lambda path: True):
     ok, why = mc.available()
-check("available() darwin'de katmanlar yüklenince evet", (ok, why) == (True, ""), why)
-
-
-def broken_objc():
-    raise OSError("no AppKit")
-
-
+check("available() darwin'de kitaplıklar varsa evet",
+      ok is True and why.startswith("hazır"), why)
 with mock.patch.object(mc.sys, "platform", "darwin"), \
-        mock.patch.object(mc, "ObjC", broken_objc), mock.patch.object(mc, "CoreGraphics", FakeCG):
+        mock.patch.object(ctypes.util, "find_library", lambda name: None), \
+        mock.patch.object(mc.os.path, "exists", lambda path: True):
     ok, why = mc.available()
-check("available() ObjC yüklenemezse nedeni döner", (ok, why) == (False, "no AppKit"), why)
-
-
-def broken_cg():
-    raise RuntimeError("no CoreGraphics")
-
-
+check("available() objc yoksa nedeni döner",
+      (ok, why) == (False, "Objective-C runtime / AppKit bulunamadı"), why)
 with mock.patch.object(mc.sys, "platform", "darwin"), \
-        mock.patch.object(mc, "ObjC", FakeObjC), mock.patch.object(mc, "CoreGraphics", broken_cg):
+        mock.patch.object(ctypes.util, "find_library", lambda name: "libobjc.dylib"), \
+        mock.patch.object(mc.os.path, "exists", lambda path: False):
     ok, why = mc.available()
-check("available() CoreGraphics yüklenemezse nedeni döner",
-      (ok, why) == (False, "no CoreGraphics"), why)
+check("available() AppKit yoksa nedeni döner",
+      (ok, why) == (False, "Objective-C runtime / AppKit bulunamadı"), why)
 
 print(f"MACOS İMLEÇ: {sum(results)}/{len(results)}")
 sys.exit(0 if all(results) else 1)
