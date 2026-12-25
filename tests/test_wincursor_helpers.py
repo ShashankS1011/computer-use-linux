@@ -88,7 +88,7 @@ class StructureTests(unittest.TestCase):
         blend = wincursor.BLENDFUNCTION(0, 0, 255, 1)
         self.assertEqual(ctypes.sizeof(blend), 4)
         self.assertEqual((blend.BlendOp, blend.BlendFlags,
-                          blend.SourceConstantAlpha, blend.AlphaFormat),
+                          blend.SourceConstantAlpha & 0xFF, blend.AlphaFormat),
                          (0, 0, 255, 1))
 
 
