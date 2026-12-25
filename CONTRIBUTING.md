@@ -66,6 +66,7 @@ for t in \
   test_kwin_logic.py \
   test_install_script.py \
   test_mcp_server.py \
+  test_harnesses_docs.py \
   test_speed.py; do
   echo "=== Running tests/$t ==="
   env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS python "tests/$t"
