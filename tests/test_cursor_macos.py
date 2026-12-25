@@ -163,13 +163,13 @@ with mock.patch.object(mc.sys, "platform", "darwin"), \
         mock.patch.object(mc.os.path, "exists", lambda path: True):
     ok, why = mc.available()
 check("available() objc yoksa nedeni döner",
-      (ok, why) == (False, "Objective-C runtime / AppKit bulunamadı"), why)
+      (ok, why) == (False, "Objective-C çalışma zamanı / AppKit bulunamadı"), why)
 with mock.patch.object(mc.sys, "platform", "darwin"), \
         mock.patch.object(ctypes.util, "find_library", lambda name: "libobjc.dylib"), \
         mock.patch.object(mc.os.path, "exists", lambda path: False):
     ok, why = mc.available()
 check("available() AppKit yoksa nedeni döner",
-      (ok, why) == (False, "Objective-C runtime / AppKit bulunamadı"), why)
+      (ok, why) == (False, "Objective-C çalışma zamanı / AppKit bulunamadı"), why)
 
 print(f"MACOS İMLEÇ: {sum(results)}/{len(results)}")
 sys.exit(0 if all(results) else 1)
