@@ -104,7 +104,7 @@ def _atomic_write_json(path: str, payload: Any) -> None:
 
 def _screenshot_from_dict(d: dict[str, Any]) -> Screenshot:
     if not isinstance(d, dict):
-        raise TypeError("ekran görüntüsü üstverisi dict olmalı")
+        raise TypeError("screenshot metadata must be a dict")
     allowed = Screenshot.__dataclass_fields__
     filtered = {k: v for k, v in d.items() if k in allowed}
     if "origin" in filtered and isinstance(filtered["origin"], (list, tuple)) and len(filtered["origin"]) >= 2:
@@ -223,15 +223,15 @@ class ComputerUseLinux:
 
     def backend(self, name: str) -> Backend:
         if name not in self.backends:
-            raise KeyError(f"backend yok: {name}. Mevcut: {list(self.backends)}")
+            raise KeyError(f"no such backend: {name}. Available: {list(self.backends)}")
         return self.backends[name]
 
     def _gui(self) -> Backend:
         if "gui" not in self.backends:
             raise Unsupported(
-                f"erişilebilirlik ağacı bu sistemde yok ({self.desktop.name}) — "
-                "`computer-use-linux caps` eksikleri gösterir; ekran görüntüsü + koordinat "
-                "tıklaması her zaman kullanılabilir")
+                f"accessibility tree is not available on this system ({self.desktop.name}) — "
+                "`computer-use-linux caps` shows what is missing; a screenshot plus coordinate "
+                "clicking is always available")
         return self.backends["gui"]
 
     def _tui(self) -> Backend:
@@ -368,9 +368,9 @@ class ComputerUseLinux:
     def window_action(self, ref: str, action: str) -> bool:
         """activate | close | minimize — ref: windows() çıktısındaki win:{...}"""
         if not ref.startswith("win:"):
-            raise ValueError("pencere eylemi win:... ref'i ister; `windows` ile alın")
+            raise ValueError("window action requires a win:... ref; get one with `windows`")
         if action not in ("activate", "close", "minimize"):
-            raise ValueError(f"bilinmeyen pencere eylemi: {action}")
+            raise ValueError(f"unknown window action: {action}")
         try:
             return self.desktop.window_action(ref[4:], action)
         finally:
@@ -379,7 +379,7 @@ class ComputerUseLinux:
     def window_move(self, ref: str, x: int, y: int) -> bool:
         """Pencereyi ekran koordinatına (x, y) taşı."""
         if not ref.startswith("win:"):
-            raise ValueError("pencere taşıma win:... ref'i ister; `windows` ile alın")
+            raise ValueError("window move requires a win:... ref; get one with `windows`")
         try:
             return self.desktop.move_window(ref[4:], int(x), int(y))
         finally:
@@ -388,7 +388,7 @@ class ComputerUseLinux:
     def window_resize(self, ref: str, width: int, height: int) -> bool:
         """Pencereyi (width, height) boyutuna getir."""
         if not ref.startswith("win:"):
-            raise ValueError("pencere boyutlandırma win:... ref'i ister; `windows` ile alın")
+            raise ValueError("window resize requires a win:... ref; get one with `windows`")
         try:
             return self.desktop.resize_window(ref[4:], int(width), int(height))
         finally:
@@ -434,7 +434,7 @@ class ComputerUseLinux:
             if sub_ref:
                 sub = _find_node(tree, sub_ref)
                 if sub is None:
-                    raise snap.StaleRef(f"{root} yeniden okumada kayboldu — yeniden `tree` alın")
+                    raise snap.StaleRef(f"{root} disappeared on reread — take a new `tree`")
             return s, sub
 
     def tree(self, window_ref: Optional[str] = None, interactive: bool = False,
@@ -516,7 +516,7 @@ class ComputerUseLinux:
             return ref
         target = next((w for w in self.windows() if w.ref == ref), None)
         if target is None:
-            raise ValueError(f"pencere bulunamadı: {ref}")
+            raise ValueError(f"window not found: {ref}")
         gui = self._gui()
         direct = getattr(gui, "ref_for_window", None)
         if direct is not None:
@@ -526,9 +526,9 @@ class ComputerUseLinux:
         cands = [w for w in self._gwin() if target.pid is not None and w.pid == target.pid]
         if not cands:
             raise RuntimeError(
-                f"'{target.title}' erişilebilirlik ağacı yayınlamıyor — "
-                "`computer-use-linux setup` ile erişilebilirliği açıp uygulamayı yeniden başlatın "
-                "ya da ekran görüntüsü + koordinat tıklaması kullanın")
+                f"'{target.title}' does not publish an accessibility tree — "
+                "`computer-use-linux setup` to enable accessibility and restart the app, "
+                "or use a screenshot plus coordinate clicking")
         if len(cands) == 1:
             return cands[0].ref
         pool = ([w for w in cands if w.title == target.title]
@@ -548,9 +548,9 @@ class ComputerUseLinux:
             if dist(ranked[0]) < dist(ranked[1]):
                 return ranked[0].ref
         raise snap.AmbiguousTarget(
-            f"'{target.title}' için {len(pool)} erişilebilirlik penceresi eşleşiyor "
-            "(aynı süreç, aynı başlık) — pencereyi öne alıp `tree` deneyin ya da "
-            "`tree --window atspi:…` ile doğrudan seçin", candidates=[w.ref for w in pool])
+            f"'{target.title}' {len(pool)} accessibility windows match "
+            "(same process, same title) — bring the window to the front and try `tree`, or "
+            "select it directly with `tree --window atspi:…`", candidates=[w.ref for w in pool])
 
     # geriye uyum: eski ad
     _atspi_ref = _gui_ref
@@ -826,7 +826,7 @@ class ComputerUseLinux:
         yapılmaz: AMBIGUOUS_TARGET adayların ref'leriyle döner."""
         q = (text or "").strip().lower()
         if not q:
-            raise ValueError("aranacak metin boş")
+            raise ValueError("search text is empty")
         with trace.span("click_text", metin=text), self._scope():
             s, _ = self.snapshot(window_ref)
             nodes = [n for n, _ in snap._walk(s.root) if n.ref in s.refs]
@@ -835,11 +835,11 @@ class ComputerUseLinux:
             same = [n for n in nodes if n.name.strip().lower() == q]
             cands = same or ([] if exact else [n for n in nodes if q in n.name.lower()])
             if not cands:
-                raise NotFound(f"'{text}' adlı eyleme açık öğe yok — `tree -i` ile bakın",
+                raise NotFound(f"'{text}' no actionable element with that name — check with `tree -i`",
                                snapshot=s.sid)
             if len(cands) > 1:
                 raise snap.AmbiguousTarget(
-                    f"'{text}' {len(cands)} öğeyle eşleşiyor — ref ile tıklayın",
+                    f"'{text}' {len(cands)} elements match — click by ref",
                     candidates=[f"{s.refs[n.ref]} [{n.role.value}] {n.name}" for n in cands[:10]])
             node = cands[0]
             if self._memo is not None:
@@ -855,7 +855,7 @@ class ComputerUseLinux:
     def _check_delivery(delivery: str) -> str:
         d = (delivery or "focus").strip().lower()
         if d not in ("focus", "background"):
-            raise ValueError(f"bilinmeyen teslim kipi: {delivery!r} (focus | background)")
+            raise ValueError(f"unknown delivery mode: {delivery!r} (focus | background)")
         return d
 
     def key(self, combo: str, window_ref: Optional[str] = None,
@@ -864,7 +864,7 @@ class ComputerUseLinux:
         d = self._check_delivery(delivery)
         self.last_delivery_route = None
         if d == "focus" and (browser_tab or ref):
-            raise ValueError("browser_tab ve ref tuş teslimi yalnızca delivery='background' ile kullanılır")
+            raise ValueError("browser_tab and ref key delivery can only be used with delivery='background'")
         if d == "background":
             from . import background_input as bg_in
             with trace.span("key_bg", combo=combo):
@@ -887,7 +887,7 @@ class ComputerUseLinux:
         self.last_input_warning = None
         self.last_delivery_route = None
         if d == "focus" and (browser_tab or ref):
-            raise ValueError("browser_tab ve ref yazma teslimi yalnızca delivery='background' ile kullanılır")
+            raise ValueError("browser_tab and ref text delivery can only be used with delivery='background'")
         if d == "background":
             from . import background_input as bg_in
             with trace.span("type_bg", n=len(text)):
@@ -920,7 +920,7 @@ class ComputerUseLinux:
         çağrılır: paralel bir ajan öne alma ile yazma arasına giremez,
         tuşlar yanlış pencereye gitmez."""
         if not self.window_action(window_ref, "activate"):
-            raise ValueError(f"pencere bulunamadı: {window_ref}")
+            raise ValueError(f"window not found: {window_ref}")
         wid = window_ref[4:]
         end = time.monotonic() + timeout
         while True:
@@ -928,7 +928,7 @@ class ComputerUseLinux:
             if aw is not None and str(aw.id) == wid:
                 return
             if time.monotonic() >= end:
-                raise RuntimeError(f"pencere öne alınamadı: {window_ref}")
+                raise RuntimeError(f"window could not be brought to the front: {window_ref}")
             time.sleep(0.02)
 
     @contextmanager
@@ -963,8 +963,8 @@ class ComputerUseLinux:
         y1 = max(int(s["y"]) + int(s["h"]) for s in scr)
         ix, iy = int(round(x)), int(round(y))
         if x0 <= x < x1 and y0 <= y < y1:
-            return f"nokta ({ix},{iy}) monitörler arası ölü bölgede (hiçbir ekranda görünmüyor)"
-        return f"nokta ({ix},{iy}) tüm monitörlerin ({x0}..{x1}, {y0}..{y1}) dışında"
+            return f"point ({ix},{iy}) is in a dead zone between monitors (not visible on any screen)"
+        return f"point ({ix},{iy}) is outside all monitors ({x0}..{x1}, {y0}..{y1})"
 
     # --------------------------------------------------------- gerçek fare
     def click_at(self, x: float, y: float, button: str = "left", count: int = 1,
@@ -1021,13 +1021,13 @@ class ComputerUseLinux:
     @staticmethod
     def _check_button(button: str) -> None:
         if button not in ("left", "right", "middle"):
-            raise ValueError(f"bilinmeyen fare düğmesi: {button}")
+            raise ValueError(f"unknown mouse button: {button}")
 
     def screen_point(self, x: float, y: float, from_shot: bool,
                      shot_id: Optional[str] = None, *,
                      _as_float: bool = False) -> tuple:
         if not (math.isfinite(x) and math.isfinite(y)):
-            raise ValueError(f"geçersiz koordinatlar: ({x!r}, {y!r})")
+            raise ValueError(f"invalid coordinates: ({x!r}, {y!r})")
         sid = (shot_id or "").strip()
         if not (from_shot or sid):
             return (float(x), float(y)) if _as_float else (int(round(x)), int(round(y)))
@@ -1035,19 +1035,19 @@ class ComputerUseLinux:
             shot = self.get_screenshot(sid)
             if shot is None:
                 clean_sid = sid.lstrip("@")
-                raise StaleShot(f"ekran görüntüsü bulunamadı veya süresi doldu: {clean_sid}",
+                raise StaleShot(f"screenshot not found or expired: {clean_sid}",
                                 shot_id=clean_sid)
         else:
             shot = self.last_screenshot()
             if shot is None:
-                raise RuntimeError("kayıtlı ekran görüntüsü yok — önce screenshot alın")
+                raise RuntimeError("no saved screenshot — take a screenshot first")
         if shot.layout_hash:
             try:
                 cur_screens = self.screens()
             except Exception:
                 cur_screens = []
             if cur_screens and layout_fingerprint(cur_screens) != shot.layout_hash:
-                raise StaleShot("ekran düzeni değişti — yeni screenshot alın",
+                raise StaleShot("screen layout changed — take a new screenshot",
                                 shot_id=shot.shot_id)
         pt = (shot.to_screen_float(x, y, strict_bounds=True)
               if _as_float else shot.to_screen(x, y, strict_bounds=True))
@@ -1135,8 +1135,8 @@ class ComputerUseLinux:
                 self._last_action_shot_id = ""
             w1 = self.check_point(x1, y1)
             w2 = self.check_point(x2, y2)
-            warns = [w for w in (f"başlangıç: {w1}" if w1 else None,
-                                 f"bitiş: {w2}" if w2 else None) if w]
+            warns = [w for w in (f"start: {w1}" if w1 else None,
+                                 f"end: {w2}" if w2 else None) if w]
             if warns:
                 self.last_point_warning = "; ".join(warns)
                 if not force:
@@ -1223,7 +1223,7 @@ class ComputerUseLinux:
         if not ac.daemon_running():
             ac.start_daemon(cls._cursor_display())
         if not ac.daemon_running():
-            raise RuntimeError("ajan imleci daemon'ı başlatılamadı")
+            raise RuntimeError("agent cursor daemon could not be started")
         return ac
 
     # -------------------------------------------- masaüstündeki terminaller
@@ -1317,8 +1317,8 @@ class ComputerUseLinux:
         for i, s in enumerate(scr):
             if screen.lower() == str(s.get("name", "")).lower() or screen == str(i):
                 return s
-        names = ", ".join(f"{i}={s.get('name', '?')}" for i, s in enumerate(scr)) or "yok"
-        raise ValueError(f"ekran bulunamadı: {screen} (ekranlar: {names})")
+        names = ", ".join(f"{i}={s.get('name', '?')}" for i, s in enumerate(scr)) or "none"
+        raise ValueError(f"screen not found: {screen} (screens: {names})")
 
     def _fit_geometry(self, shot: Screenshot) -> Screenshot:
         """Tüm masaüstünü yakalayan yedek araçlar (portal, spectacle, grim…)
@@ -1351,18 +1351,18 @@ class ComputerUseLinux:
     @staticmethod
     def _validate_save_path(save_path: str, fmt: str) -> str:
         if not save_path or not os.path.isabs(save_path):
-            raise ValueError("save_path mutlak bir dosya yolu olmalıdır")
+            raise ValueError("save_path must be an absolute file path")
         if save_path.endswith("/") or save_path.endswith("/."):
-            raise ValueError("save_path bir dosya adıyla bitmelidir")
+            raise ValueError("save_path must end with a file name")
         parent = os.path.dirname(save_path)
         if not os.path.isdir(parent):
-            raise ValueError(f"hedef dizin mevcut değil (oluşturulmaz): {parent}")
+            raise ValueError(f"target directory does not exist (it will not be created): {parent}")
         ext = os.path.splitext(save_path)[1].lower()
         want = (".png",) if fmt == "png" else (".jpg", ".jpeg")
         if ext not in want:
-            raise ValueError(f"dosya uzantısı {fmt} biçimiyle uyuşmuyor: {save_path}")
+            raise ValueError(f"file extension does not match the {fmt} format: {save_path}")
         if os.path.lexists(save_path):
-            raise FileExistsError(f"hedef dosya zaten mevcut (üzerine yazılmaz): {save_path}")
+            raise FileExistsError(f"target file already exists (it will not be overwritten): {save_path}")
         return save_path
 
     @staticmethod
@@ -1378,7 +1378,7 @@ class ComputerUseLinux:
                 os.link(tmp, save_path)
             except OSError as e:
                 if isinstance(e, FileExistsError) or e.errno == 17:
-                    raise FileExistsError(f"hedef dosya bu arada oluştu: {save_path}") from e
+                    raise FileExistsError(f"target file was created in the meantime: {save_path}") from e
                 # link() desteklemeyen dosya sistemlerinde O_EXCL ile yaz
                 out_fd = os.open(save_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(out_fd, "wb") as f2:
@@ -1465,12 +1465,12 @@ class ComputerUseLinux:
                     wait_ms: int = 350) -> Screenshot:
         overlay_norm = (overlay or "none").strip().lower()
         if overlay_norm not in ("none", "som", "grid"):
-            raise ValueError(f"desteklenmeyen overlay kipi: {overlay!r} (none | som | grid)")
+            raise ValueError(f"unsupported overlay mode: {overlay!r} (none | som | grid)")
         fmt_norm = (fmt or "png").strip().lower()
         if fmt_norm == "jpg":
             fmt_norm = "jpeg"
         if fmt_norm not in ("png", "jpeg"):
-            raise ValueError(f"desteklenmeyen ekran görüntüsü biçimi: {fmt!r}")
+            raise ValueError(f"unsupported screenshot format: {fmt!r}")
         if save_path:
             self._validate_save_path(save_path, fmt_norm)
         ext = "jpg" if fmt_norm == "jpeg" else "png"
@@ -1480,12 +1480,12 @@ class ComputerUseLinux:
         if window_ref:
             w = next((w for w in self.windows() if w.ref == window_ref), None)
             if w is None or not w.bounds:
-                raise ValueError(f"pencere bulunamadı: {window_ref}")
+                raise ValueError(f"window not found: {window_ref}")
             wbounds = w.bounds
         elif region:
             x, y, ww, hh = (float(v) for v in region)
             if ww <= 0 or hh <= 0:
-                raise ValueError("bölge genişliği ve yüksekliği pozitif olmalı")
+                raise ValueError("region width and height must be positive")
             wbounds = (x, y, ww, hh)
         else:
             picked = self._pick_screen(screen)
@@ -1583,8 +1583,8 @@ class ComputerUseLinux:
                     min(shot.width, round((x + ww - ox) * scx)),
                     min(shot.height, round((y + hh - oy) * scy)))
             if crop[2] <= crop[0] or crop[3] <= crop[1]:
-                raise ValueError(f"pencere ekranın dışında: {window_ref}" if window_ref
-                                 else "bölge ekranın dışında")
+                raise ValueError(f"window is outside the screen: {window_ref}" if window_ref
+                                 else "region is outside the screen")
             if crop == (0, 0, shot.width, shot.height):
                 crop = None                    # kare zaten pencereye kırpılmış
         need_reencode = bool(crop or (max_width and shot.width > max_width)
@@ -1595,7 +1595,7 @@ class ComputerUseLinux:
             try:
                 from PIL import Image
             except ImportError as e:
-                raise RuntimeError("kırpma/küçültme/JPEG/katman için Pillow gerekli "
+                raise RuntimeError("Pillow is required for cropping, resizing, JPEG, or overlays "
                                    "(pip install pillow)") from e
             from . import overlay as overlay_mod
             if img is None:
@@ -1708,7 +1708,7 @@ class ComputerUseLinux:
                             return _screenshot_from_dict(entry)
                         except (ValueError, TypeError, KeyError):
                             break
-            raise StaleShot(f"ekran görüntüsü bulunamadı veya süresi doldu: {sid}", shot_id=sid)
+            raise StaleShot(f"screenshot not found or expired: {sid}", shot_id=sid)
         with _shots_lock(exclusive=False):
             ring = _read_shots_ring_unlocked()
         for entry in reversed(ring):
@@ -1908,7 +1908,7 @@ class ComputerUseLinux:
         başlığı metni içeren pencere açılsın; gone: ref'in öğesi kaybolsun.
         Süre dolarsa TIMEOUT."""
         if sum(x is not None for x in (element, window_title, gone)) != 1:
-            raise ValueError("wait: --element, --window-title ya da --gone'dan tam olarak biri")
+            raise ValueError("wait: exactly one of --element, --window-title, or --gone")
         deadline = time.monotonic() + max(0.0, timeout)
         delay = 0.08
         q = (element or window_title or "").strip().lower()
@@ -1939,10 +1939,10 @@ class ComputerUseLinux:
                         return {"ref": s.refs.get(node.ref), "role": node.role.value,
                                 "name": node.name, "snapshot": s.sid}
             if time.monotonic() >= deadline:
-                what = (f"'{element}' öğesi" if element is not None else
-                        f"'{window_title}' penceresi" if window_title is not None else
-                        f"{gone} öğesinin kaybolması")
-                raise snap.ActionTimeout(f"{what} {timeout:g} sn içinde gerçekleşmedi")
+                what = (f"the element '{element}'" if element is not None else
+                        f"the window '{window_title}'" if window_title is not None else
+                        f"the disappearance of element {gone}")
+                raise snap.ActionTimeout(f"{what} did not happen within {timeout:g} s")
             time.sleep(min(delay, max(0.0, deadline - time.monotonic())))
             delay = min(delay * 1.5, 0.5)
 
