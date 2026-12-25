@@ -178,7 +178,7 @@ deploy/install-service.sh --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem  
 deploy/install-service.sh --uninstall
 ```
 
-Non-loopback bindings require a token of at least 24 characters (compared in constant time), payloads above 4 MB return `400`, browser `Origin`/cross-site requests are rejected, and tokenless local mode enforces a local `Host` header against DNS rebinding.
+Non-loopback bindings require a token of at least 24 characters (compared in constant time), payloads above 4 MB return `400`, browser `Origin`/cross-site requests are rejected, and tokenless local mode enforces a local `Host` header against DNS rebinding. See the [HTTP API reference](docs/HTTP_API.md) for all endpoints.
 
 </details>
 
