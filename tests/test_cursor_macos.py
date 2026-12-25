@@ -6,6 +6,7 @@ Bu makinede macOS yok: objc_msgSend ve CoreGraphics taklit edilir. Sınanan
 yanlış prototip = çöken çağrı). Gerçek AppKit davranışı (pencerenin
 görünmesi, tıklamaların geçmesi) burada doğrulanamaz.
 """
+import ctypes
 import os
 import sys
 from unittest import mock
@@ -126,6 +127,55 @@ with mock.patch.object(ac.sys, "platform", "darwin"), mock.patch.object(ac.os, "
         mock.patch.object(mc, "ObjC", FakeObjC), mock.patch.object(mc, "CoreGraphics", FakeCG):
     picked = ac.make_cursor()
 check("make_cursor macOS'ta AppKit arka ucunu seçer", isinstance(picked, mc.MacAgentCursor))
+
+# ------------------------------------------- geometri yapıları + available()
+point = mc.CGPoint(1.5, -2.5)
+check("CGPoint alanları", (point.x, point.y) == (1.5, -2.5))
+point.x = 3.0
+check("CGPoint alanı yazılabilir", point.x == 3.0)
+check("CGPoint varsayılanı sıfır", (mc.CGPoint().x, mc.CGPoint().y) == (0.0, 0.0))
+size = mc.CGSize(17.0, 23.0)
+check("CGSize alanları", (size.width, size.height) == (17.0, 23.0))
+rect = mc.CGRect(mc.CGPoint(4.0, 5.0), mc.CGSize(17.0, 23.0))
+check("CGRect iç içe origin/size",
+      (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height) == (4.0, 5.0, 17.0, 23.0))
+check("CGRect varsayılanı sıfır",
+      (mc.CGRect().origin.x, mc.CGRect().size.height) == (0.0, 0.0))
+check("geometri boyutları (iki/iki/dört double)",
+      (ctypes.sizeof(mc.CGPoint), ctypes.sizeof(mc.CGSize), ctypes.sizeof(mc.CGRect)) == (16, 16, 32))
+check("geometri alan adları ve sırası",
+      [f[0] for f in mc.CGPoint._fields_] == ["x", "y"]
+      and [f[0] for f in mc.CGSize._fields_] == ["width", "height"]
+      and [f[0] for f in mc.CGRect._fields_] == ["origin", "size"])
+
+with mock.patch.object(mc.sys, "platform", "linux"):
+    ok, why = mc.available()
+check("available() macOS dışında nedeni söyler", ok is False and "linux" in why, why)
+with mock.patch.object(mc.sys, "platform", "darwin"), \
+        mock.patch.object(mc, "ObjC", FakeObjC), mock.patch.object(mc, "CoreGraphics", FakeCG):
+    ok, why = mc.available()
+check("available() darwin'de katmanlar yüklenince evet", (ok, why) == (True, ""), why)
+
+
+def broken_objc():
+    raise OSError("no AppKit")
+
+
+with mock.patch.object(mc.sys, "platform", "darwin"), \
+        mock.patch.object(mc, "ObjC", broken_objc), mock.patch.object(mc, "CoreGraphics", FakeCG):
+    ok, why = mc.available()
+check("available() ObjC yüklenemezse nedeni döner", (ok, why) == (False, "no AppKit"), why)
+
+
+def broken_cg():
+    raise RuntimeError("no CoreGraphics")
+
+
+with mock.patch.object(mc.sys, "platform", "darwin"), \
+        mock.patch.object(mc, "ObjC", FakeObjC), mock.patch.object(mc, "CoreGraphics", broken_cg):
+    ok, why = mc.available()
+check("available() CoreGraphics yüklenemezse nedeni döner",
+      (ok, why) == (False, "no CoreGraphics"), why)
 
 print(f"MACOS İMLEÇ: {sum(results)}/{len(results)}")
 sys.exit(0 if all(results) else 1)
