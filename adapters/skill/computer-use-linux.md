@@ -55,6 +55,11 @@ cul wait --element "Done" --timeout 15   # not sleep + re-read
 ```
 `do` stops at the first failing step. Refs survive UI changes (matched by identity).
 
+MCP: coordinates and snapshots work as described below, through `shot_id`/`force` on `cul_click_at`, `cul_move`,
+`cul_scroll`, `cul_drag`; `overlay` on `cul_screenshot`; and `cul_tree_page`.
+`cul_batch(steps, target_window="win:{...}")` checks focus before each click/key/type
+step and stops with `FOCUS_DRIFT` if another window took it.
+
 ## GUI: structure first, pixels second
 ```bash
 cul tree --window win:{...} -i     # actionable elements only; lines end in ref=@s7k2m:e4
@@ -68,6 +73,11 @@ cul set-text @s7k2m:e9 "text"      # replace a field
 role, name, ancestors — never position. Unprovable → nothing pressed:
 `STALE_REF` / `AMBIGUOUS_TARGET` → new `tree -i`. Disabled element: waits 5 s
 (`CUL_WAIT`), then `TIMEOUT`.
+
+Big tree? Page the snapshot you already have instead of reading it again:
+```bash
+cul tree-page s7k2m --query "save" -i --limit 40   # also --role, --within REF, --offset
+```
 
 Electron/Chromium (Discord, VS Code, Slack, Chrome) show an empty tree unless
 started with a flag (`tree` ends with a `#` hint): `cul launch vesktop`,
@@ -84,6 +94,20 @@ cul scroll 5 --at 600 400          # +down/-up; drag X1 Y1 X2 Y2; both take --fr
 Open the PNG with your image tool. Images cost far more tokens than `tree`:
 prefer `tree -i`, and `--region`/`--window` over `--screen all` (unreadable on
 several monitors). The user's pointer is restored after each click.
+
+Screenshots print a `shot_id`. Bind coordinates to it, so a newer screenshot
+cannot shift them:
+```bash
+cul screenshot --overlay som            # numbered badges + legend; or: --overlay grid
+cul click 412 230 --shot-id ID --after  # --shot-id also works on move, scroll --at, drag
+```
+Monitor layout changed or shot expired → `STALE_SHOT`; point outside the image →
+`OUT_OF_SHOT_BOUNDS`: take a new screenshot. `--force` only bypasses
+`OUT_OF_BOUNDS` (dead zone between monitors), never those two.
+
+`--after` ends with a verdict from the window, tree and visual diff: `confirmed`,
+`suspected_noop` (nothing changed: check before retrying) or `unverifiable`. The
+visual diff needs an earlier screenshot.
 
 Your own visible pointer (never moves the user's mouse): `cul point <ref>`
 (glide + press), `cul cursor X Y`, `cul cursor-hide`.
