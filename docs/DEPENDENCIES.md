@@ -18,7 +18,8 @@ the wlroots virtual pointer protocol. Screenshots on wlroots use `grim`.
 | Non-Latin-1 text (ğ ş ı, emoji) | clipboard paste | `wl-clipboard` | Those characters cannot be typed |
 | D-Bus access | dbus-python + PyGObject | `python3-dbus python3-gi` / `python-dbus python-gobject` | None of the above work |
 | Element tree, click by name | AT-SPI | `gir1.2-atspi-2.0` / `at-spi2-core` | `tree`/`find`/`click REF` fail |
-| Open terminals | Konsole D-Bus, tmux | `konsole`, `tmux` | That terminal type is omitted |
+| Keyboard without the portal or X11 | first installed of `wtype`, `ydotool`, `dotool`, `xdotool` | any one of them (optional) | `key`/`type` need the portal or X11 |
+| Open terminals | Konsole D-Bus, tmux, kitty remote control, `wezterm cli`, GNU screen | `konsole`, `tmux`, `kitty`, `wezterm`, `screen` (each optional) | That terminal type is omitted |
 | Own terminal sessions | tmux (fallback PTY) | `tmux` | Falls back to PTY |
 | Screenshots | spectacle / grim | `spectacle` or `grim` | `screenshot` fails |
 | Fast screenshots (~0.2 s) | ScreenCast stream on input daemon (PipeWire) | `gstreamer1.0-pipewire` | Falls back to Screenshot portal / spectacle (~0.5–1.5 s) |
@@ -32,10 +33,21 @@ the wlroots virtual pointer protocol. Screenshots on wlroots use `grim`.
   `Compositor does not support the virtual keyboard protocol`.
 - **ydotool / dotool** write to `/dev/uinput`, which defaults to `root:root 0600`
   and requires root or a custom udev rule.
+  They are still used as an optional fallback when neither X11 nor the portal is available.
+  `dotool` on its own covers `key` and `type` only: mouse input there needs `ydotool`,
+  `xdotool` or Sway IPC.
 - **RemoteDesktop portal** needs no root. The user approves once
   (with "Allow restoring on future sessions" checked). The granted `restore_token`
   is saved to `~/.config/computer-use-linux/portal.json` so future sessions start
   without prompting. Delete that file to revoke permission.
+
+## Optional terminal tools
+
+- **kitty** is reached through `kitten @` (or `kitty @`), so remote control must be enabled
+  with a listening socket. Sockets are found via `KITTY_LISTEN_ON`, or as `kitty*` sockets
+  owned by the user in `$XDG_RUNTIME_DIR` and `/tmp`.
+- **wezterm** panes are listed and driven with `wezterm cli`.
+- **GNU screen** sessions are listed and driven with the `screen` command.
 
 ## Accessibility tree
 

@@ -18,7 +18,8 @@ fare protokolüyle gönderilir. Ekran görüntüsü wlroots'ta grim ile alınır
 | Latin-1 dışı metin (ğ ş ı, emoji) | pano üzerinden yapıştırma | `wl-clipboard` | Bu karakterler yazılamaz |
 | D-Bus erişimi | dbus-python + PyGObject | `python3-dbus python3-gi` / `python-dbus python-gobject` | Yukarıdakilerin hiçbiri |
 | Öğe ağacı, isimle tıklama | AT-SPI | `gir1.2-atspi-2.0` / `at-spi2-core` | `tree`/`find`/`click REF` çalışmaz |
-| Açık terminaller | Konsole D-Bus, tmux | `konsole`, `tmux` | Yalnızca ilgili tür listelenmez |
+| Portal ve X11 olmadan klavye | `wtype`, `ydotool`, `dotool`, `xdotool` arasından kurulu olan ilki | herhangi biri (isteğe bağlı) | `key`/`type` için portal ya da X11 gerekir |
+| Açık terminaller | Konsole D-Bus, tmux, kitty uzaktan kontrolü, `wezterm cli`, GNU screen | `konsole`, `tmux`, `kitty`, `wezterm`, `screen` (her biri isteğe bağlı) | Yalnızca ilgili tür listelenmez |
 | Kendi terminal oturumları | tmux (yoksa PTY) | `tmux` | PTY'ye düşer |
 | Ekran görüntüsü | spectacle / grim | `spectacle` veya `grim` | `screenshot` çalışmaz |
 | Hızlı ekran görüntüsü (~0.2 sn) | fare/klavye servisinin ekran yayını (PipeWire) | `gstreamer1.0-pipewire` | Screenshot portalı / spectacle'a düşer (~0.5–1.5 sn) |
@@ -32,10 +33,21 @@ fare protokolüyle gönderilir. Ekran görüntüsü wlroots'ta grim ile alınır
   `Compositor does not support the virtual keyboard protocol`.
 - **ydotool / dotool**, `/dev/uinput`'a yazar; varsayılan izin `root:root 0600`.
   Root veya udev kuralı gerektirir.
+  X11 de portal da yoksa yine de isteğe bağlı yedek olarak kullanılırlar.
+  `dotool` tek başına yalnızca `key` ve `type` için yeter: fare için `ydotool`,
+  `xdotool` ya da Sway IPC gerekir.
 - **RemoteDesktop portalı** root istemez. Kullanıcı bir kez onaylar
   ("Allow restoring on future sessions" işaretli). Verilen `restore_token`
   `~/.config/computer-use-linux/portal.json` dosyasına yazılır ve sonraki oturumlar
   diyalog açmadan başlar. İzni geri almak için bu dosyayı silmek yeterli.
+
+## İsteğe bağlı terminal araçları
+
+- **kitty**, `kitten @` (ya da `kitty @`) ile kullanılır; bu yüzden uzaktan kontrol, dinleyen
+  bir soketle açık olmalıdır. Soketler `KITTY_LISTEN_ON` ile ya da `$XDG_RUNTIME_DIR` ve `/tmp`
+  altındaki, kullanıcıya ait `kitty*` soketlerinden bulunur.
+- **wezterm** bölmeleri `wezterm cli` ile listelenir ve yönetilir.
+- **GNU screen** oturumları `screen` komutuyla listelenir ve yönetilir.
 
 ## Erişilebilirlik ağacı
 
