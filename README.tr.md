@@ -182,6 +182,20 @@ Ağa açık bağlamalarda en az 24 karakterlik token zorunludur (sabit zamanlı 
 
 ---
 
+## Karşılaştırma
+
+| Yetenek | **Computer Use Linux** | Anthropic Computer Use (Docker) | PyAutoGUI / `xdotool` | Playwright MCP |
+| :--- | :---: | :---: | :---: | :---: |
+| Gerçek yerel masaüstü (yalıtılmış konteyner yerine) | ✅ Yerel | ❌ Yalnız konteyner | ✅ Yerel | ❌ Yalnız tarayıcı |
+| Erişilebilirlik ağacı ref'leri (`@sid:eN`, 3 ms) | ✅ AT-SPI / UIA / AX | ❌ Yalnız piksel | ❌ Yalnız piksel / koordinat | ⚠️ Yalnız DOM |
+| Ekran görüntüsü hızı | ✅ ~0,1 sn (PipeWire akışı) | ⚠️ ~1–2 sn | ⚠️ Araca göre değişir | ⚠️ Sayfa yakalama |
+| Açık terminalleri canlı kontrol (`tmux`, Konsole, kitty) | ✅ Yerleşik | ❌ Ayrı kabuk | ❌ Elle yazma | ❌ Yok |
+| Paralel ajanlar + ayrı imleçler / girdi kirası | ✅ Yerleşik (`--agent`) | ❌ Tek oturum | ❌ Farede çakışır | ⚠️ Ayrı sekmeler |
+| Wayland desteği (KDE, GNOME, Sway, Hyprland, niri) | ✅ Portal / ext / IPC | ❌ Yalnız X11 (`Xvfb`) | ⚠️ X11 odaklı | Geçerli değil |
+| Arayüzler | MCP · CLI · HTTP · Python | Referans API döngüsü | Python / CLI | MCP |
+
+---
+
 ## Platform desteği
 
 | Yetenek | Linux | Windows | macOS |
