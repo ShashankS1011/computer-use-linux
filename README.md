@@ -252,7 +252,7 @@ Input-injection suites run inside isolated sandboxes (`tests/sandbox.sh` with se
 
 ## Resources & contributing
 
-- **Docs:** [Website](https://computeruselinux.vercel.app/) · [System dependencies](docs/DEPENDENCIES.md) · [Harness matrix](docs/HARNESSES.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Türkçe README](README.tr.md)
+- **Docs:** [Website](https://computeruselinux.vercel.app/) · [System dependencies](docs/DEPENDENCIES.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Harness matrix](docs/HARNESSES.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Türkçe README](README.tr.md)
 - **Contributing:** Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), visit the [Start Contributing discussion](https://github.com/omerdeb/computer-use-linux/discussions/93), or browse [`good first issue`](https://github.com/omerdeb/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/omerdeb/computer-use-linux/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). Contributions are welcome — no star is required to open an issue or PR (starring is always appreciated!).
 - **Security:** Report vulnerabilities privately per [SECURITY.md](SECURITY.md).
 - **Third-party notices:** See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — input lease and snapshot ref ideas were adapted from [`vercel-labs/agent-desktop`](https://github.com/vercel-labs/agent-desktop) (Apache-2.0), and additional compositor, terminal, AT-SPI hardening, and background-input drivers were adapted from [`agent-sh/computer-use-linux`](https://github.com/agent-sh/computer-use-linux) (MIT).
