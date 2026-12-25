@@ -39,7 +39,8 @@ IDC_ARROW = 32512
 CLASS = "ComputerUseLinuxAgentCursor"
 
 LRESULT = ctypes.c_ssize_t
-WNDPROC = ctypes.WINFUNCTYPE(LRESULT, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
+_FUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE) 
+WNDPROC = _FUNCTYPE(LRESULT, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
 
 
 class WNDCLASSEXW(ctypes.Structure):
