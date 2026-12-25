@@ -58,6 +58,8 @@ Find the exact path on your machine with `command -v computer-use-linux-mcp` (MC
 { "mcpServers": { "computer-use-linux": { "command": "/home/USER/bin/computer-use-linux-mcp" } } }
 ```
 
+See [MCP_TOOLS.md](MCP_TOOLS.md) for every tool, its parameters and the live resources.
+
 ## Skill setup (Claude Code / Claude Desktop skills)
 
 ```bash
