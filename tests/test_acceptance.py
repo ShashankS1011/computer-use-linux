@@ -92,7 +92,7 @@ def main() -> int:
                     try:
                         trees.append(nr.tree(w.ref))
                     except RuntimeError as e:
-                        assert "erişilebilirlik" in str(e), e
+                        assert "accessibility" in str(e), e
                         silent += 1
                 assert trees, "hiçbir pencerenin ağacı okunamadı"
                 ok(f"{len(ws)} pencere: {len(trees)} ağaç okundu, "
