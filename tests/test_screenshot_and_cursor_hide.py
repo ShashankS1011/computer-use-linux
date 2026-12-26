@@ -126,10 +126,10 @@ class TestScreenshotAndCursorHide(unittest.TestCase):
         self.assertIsNone(cul.check_point(1500, 500))
         gap_msg = cul.check_point(1500, 1500)
         self.assertIsNotNone(gap_msg)
-        self.assertIn("ölü bölgede", gap_msg)
+        self.assertIn("dead zone", gap_msg)
         out_msg = cul.check_point(-10, 10)
         self.assertIsNotNone(out_msg)
-        self.assertIn("dışında", out_msg)
+        self.assertIn("outside all monitors", out_msg)
 
     def test_clipboard_newer_owner_is_not_clobbered(self):
         restored: list[bytes] = []
